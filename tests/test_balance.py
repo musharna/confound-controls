@@ -197,3 +197,69 @@ def test_no_positives_means_no_caliper_was_applied(method):
     # Control: with positives present the applied caliper is reported.
     some = match_negatives(np.array([[0.1], [1.2]]), list("abc"), neg, method=method, caliper=0.2)
     assert some.caliper is not None and some.caliper > 0
+
+
+@pytest.mark.parametrize(
+    ("groups", "message"),
+    [
+        # Issue #18: one positive confound too many, in both the unmatched and
+        # matched pairs. 0.4.0 indexed column 1 of the negatives: IndexError.
+        (
+            ([[1.0, 2.0]], [[3.0]], [[1.0, 2.0]], [[3.0]]),
+            r"unmatched: confound count differs: 2 vs 1",
+        ),
+        # Empty groups: `[]` standardises to (0, 1), so this was also an IndexError
+        # and, checked in the old order, would be misreported as one confound.
+        (
+            ([[0.0, 0.0]], [], [], []),
+            r"unmatched: need both groups; got 1 positives and 0 negatives",
+        ),
+        # Already a ValueError in 0.4.0 (raised late, by the SMD); pins that the
+        # message now says WHICH pair was empty.
+        (([[0.0, 1.0]], [[1.0, 0.0]], [], []), r"matched: need both groups; got 0 positives"),
+        # Matched sample narrower than the unmatched one: the variance-ratio loop
+        # indexed the matched groups by the unmatched width.
+        (
+            ([[0.0, 1.0], [2.0, 3.0]], [[1.0, 0.0], [3.0, 2.0]], [[0.5], [2.5]], [[1.5], [3.5]]),
+            r"confound count differs: 1 compared, 2 in the reference",
+        ),
+        # Matched sample wider: the SMD indexed the reference by the matched width.
+        (
+            ([[0.5], [2.5]], [[1.5], [3.5]], [[0.0, 1.0], [2.0, 3.0]], [[1.0, 0.0], [3.0, 2.0]]),
+            r"confound count differs: 2 compared, 1 in the reference",
+        ),
+    ],
+)
+def test_balance_report_rejects_mismatched_shapes_with_a_value_error(groups, message):
+    with pytest.raises(ValueError, match=message):
+        balance_report(*groups)
+    # Control: the same shapes made consistent produce a report.
+    pos = np.array([[0.0, 1.0], [2.0, 4.0], [1.0, 3.0]])
+    neg = np.array([[1.0, 0.0], [3.0, 2.0], [2.0, 2.0]])
+    report = balance_report(pos, neg, pos[:2], neg[:2], columns=["a", "b"])
+    assert report.columns == ["a", "b"]
+    assert report.smd_before == pytest.approx(standardized_mean_differences(pos, neg))
+    assert report.smd_after == pytest.approx(
+        standardized_mean_differences(pos[:2], neg[:2], reference=(pos, neg))
+    )
+    assert (report.n_positives_after, report.n_negatives_after) == (2, 2)
+
+
+def test_smd_reference_must_match_the_compared_groups():
+    pos = np.array([[1.0], [2.0]])
+    neg = np.array([[1.0], [0.0]])
+    # 0.4.0: a wider reference silently used its first column; a narrower one
+    # raised IndexError; an empty one divided by a nan SD and returned inf.
+    with pytest.raises(ValueError, match=r"1 compared, 2 in the reference"):
+        standardized_mean_differences(pos, neg, reference=([[1.0, 2.0]], [[2.0, 3.0]]))
+    with pytest.raises(ValueError, match=r"2 compared, 1 in the reference"):
+        standardized_mean_differences(
+            np.hstack([pos, pos]), np.hstack([neg, neg]), reference=(pos, neg)
+        )
+    with pytest.raises(ValueError, match=r"reference: need both groups; got 0 positives"):
+        standardized_mean_differences(pos, neg, reference=([], [[2.0]]))
+    # Control: a reference of the right shape is used as the yardstick.
+    ref_pos, ref_neg = np.array([[0.0], [4.0]]), np.array([[0.0], [4.0]])  # var 8 each
+    assert standardized_mean_differences(pos, neg, reference=(ref_pos, ref_neg)) == pytest.approx(
+        [1.0 / np.sqrt(8.0)]
+    )
