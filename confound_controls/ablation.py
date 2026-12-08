@@ -110,6 +110,8 @@ def ablation_control(
         )
     if len(np.unique(y)) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    if n < 1:
+        raise ValueError(f"n must be at least 1 resample, got {n}")
 
     real_auc = roc_auc_score(y, p_real)
     abl_auc = roc_auc_score(y, p_ablated)
@@ -125,7 +127,10 @@ def ablation_control(
         deltas.append(roc_auc_score(y[b], p_real[b]) - a)
         ablated_aucs.append(a)
 
-    if len(deltas) < n // 2:
+    # Fewer than half, exactly. The bar was `n // 2`, which floors to 0 at n=1:
+    # a run whose only resample missed a class then took percentiles of an
+    # empty list and leaked IndexError. For odd n it also accepted 2 of 5.
+    if 2 * len(deltas) < n:
         raise ValueError(
             f"only {len(deltas)} of {n} resamples contained both classes; the "
             f"intervals would rest on too few replicates to mean anything"

@@ -10,6 +10,7 @@ from confound_controls import (
     ablation_control,
     assert_ablation_changed_input,
 )
+from confound_controls.ablation import PARTIAL
 
 
 def _case(n=400, seed=0, survives=False):
@@ -132,3 +133,153 @@ def test_ablated_scores_that_separate_INVERSELY_still_count_as_separating():
     inverted = 1 - y  # auroc 0.0, perfectly separating
     res = ablation_control(y, inverted, inverted, n=200, seed=0)
     assert res.verdict == STRUCTURE_INDEPENDENT, res
+
+
+# --- Exact-value pins (#16). Each survivor of the nightly mutation run was a
+# line no assertion observed; these pin every field, the boundaries and every
+# message, so a changed constant or comparison changes a compared value.
+
+
+def _pinned_case(ablated_sd=None):
+    rng = np.random.default_rng(0)
+    y = np.r_[np.ones(20, int), np.zeros(20, int)]
+    real = y + rng.normal(0, 0.4, 40)
+    if ablated_sd is None:
+        ablated = rng.normal(0, 1, 40)
+    else:
+        ablated = y + rng.normal(0, ablated_sd, 40)
+    return y, real, ablated
+
+
+def _approx(x):
+    return pytest.approx(x, abs=1e-12)
+
+
+def test_the_default_call_is_pinned_field_by_field():
+    # Defaults n=2000 and seed=42 decide every interval below; a different
+    # count, seed, or an unseeded RandomState gives different numbers.
+    from sklearn.metrics import roc_auc_score
+
+    y, real, ablated = _pinned_case()
+    res = ablation_control(y, real, ablated)
+    assert res.auroc_real == _approx(roc_auc_score(y, real))
+    assert res.auroc_real == _approx(0.9675)
+    assert res.auroc_ablated == _approx(roc_auc_score(y, ablated))
+    assert res.auroc_ablated == _approx(0.5175)
+    assert res.delta == _approx(0.45)
+    assert res.delta_lo == _approx(0.260616819827346)
+    assert res.delta_hi == _approx(0.634089860200373)
+    assert res.ablated_lo == _approx(0.3359150215792839)
+    assert res.ablated_hi == _approx(0.7042606516290727)
+    assert res.verdict == STRUCTURE_DEPENDENT
+    assert res.n_resamples_used == 2000
+    assert type(res.n_resamples_used) is int
+    for field in ("auroc_real", "auroc_ablated", "delta", "delta_lo", "delta_hi"):
+        assert type(getattr(res, field)) is float, field
+
+
+def test_an_ablation_that_dents_but_does_not_destroy_separation_is_partial():
+    # Ablated scores still separate (interval above 0.5) AND the drop clears
+    # zero: neither of the two clean verdicts applies.
+    y, real, ablated = _pinned_case(ablated_sd=1.0)
+    res = ablation_control(y, real, ablated, n=500, seed=0)
+    assert res.verdict == PARTIAL
+    assert res.ablated_lo == _approx(0.5962121212121212)
+    assert res.ablated_hi == _approx(0.8927269820971867)
+    assert res.delta_lo == _approx(0.06376973684210527)
+    assert res.delta_hi == _approx(0.37474937343358394)
+    assert res.auroc_ablated == _approx(0.7575)
+    assert res.n_resamples_used == 500
+
+
+def test_an_ablated_interval_sitting_exactly_on_chance_includes_chance():
+    # Constant ablated scores: every resample's AUROC is exactly 0.5, so the
+    # interval is [0.5, 0.5]. Both bounds are inclusive; this is total collapse.
+    y, real, _ = _pinned_case()
+    res = ablation_control(y, real, np.zeros(40), n=200, seed=0)
+    assert res.ablated_lo == 0.5 and res.ablated_hi == 0.5
+    assert res.ablated_includes_chance
+    assert res.verdict == STRUCTURE_DEPENDENT
+    assert res.delta_lo > 0
+
+
+def test_max_ci_width_is_a_strict_upper_bound_on_the_delta_width():
+    y, real, ablated = _pinned_case()
+    base = ablation_control(y, real, ablated, n=300, seed=0)
+    width = base.delta_hi - base.delta_lo
+    assert base.verdict == STRUCTURE_DEPENDENT and base.delta_lo > 0
+
+    # Exactly the width: allowed. (A sum d_hi + d_lo would exceed it here.)
+    at = ablation_control(y, real, ablated, n=300, seed=0, max_ci_width=width)
+    assert at.verdict == STRUCTURE_DEPENDENT
+    # One ulp narrower: refused as inconclusive.
+    below = ablation_control(
+        y, real, ablated, n=300, seed=0, max_ci_width=float(np.nextafter(width, 0))
+    )
+    assert below.verdict == ABLATION_INCONCLUSIVE
+
+
+# Four samples, one positive: a resample has both classes about 68% of the
+# time. Under RandomState(seed) and len 4, the valid/invalid pattern of the
+# first resamples is: seed 0 -> 1 0 0 1 1, seed 4 -> 0, seed 12 -> 0 0 1 1 0,
+# seed 30 -> 0 1 0 0.
+_Y4 = np.array([1, 0, 0, 0])
+_REAL4 = np.array([0.9, 0.1, 0.2, 0.3])
+_ABL4 = np.array([0.2, 0.1, 0.9, 0.3])
+
+
+def _too_few(k, n):
+    return (
+        f"^only {k} of {n} resamples contained both classes; the intervals "
+        f"would rest on too few replicates to mean anything$"
+    )
+
+
+def test_exactly_half_the_resamples_is_enough_and_fewer_is_refused():
+    # Valid: seed 0, n=4 -> resamples 1 and 4 usable, 2 of 4 is exactly half.
+    # An early `break` at the first unusable resample would keep only 1.
+    ok = ablation_control(_Y4, _REAL4, _ABL4, n=4, seed=0)
+    assert ok.n_resamples_used == 2
+    assert ok.delta_lo == _approx(0.5125) and ok.delta_hi == _approx(0.9875)
+    assert ok.verdict == PARTIAL
+
+    with pytest.raises(ValueError, match=_too_few(1, 4)):
+        ablation_control(_Y4, _REAL4, _ABL4, n=4, seed=30)
+
+
+def test_odd_n_needs_a_true_half_not_a_floored_one():
+    # n=5: 3 usable passes; 2 usable is 40%, which `n // 2` (=2) let through.
+    ok = ablation_control(_Y4, _REAL4, _ABL4, n=5, seed=0)
+    assert ok.n_resamples_used == 3
+    with pytest.raises(ValueError, match=_too_few(2, 5)):
+        ablation_control(_Y4, _REAL4, _ABL4, n=5, seed=12)
+
+
+def test_a_single_unusable_resample_is_a_ValueError_not_an_IndexError():
+    # Regression: `len(deltas) < n // 2` floored the bar to 0 at n=1, so a run
+    # whose only resample missed a class reached np.percentile([]) and leaked
+    # IndexError instead of the "too few replicates" refusal.
+    with pytest.raises(ValueError, match=_too_few(0, 1)):
+        ablation_control(_Y4, _REAL4, _ABL4, n=1, seed=4)
+    # Positive control: the same n=1 with a usable resample succeeds.
+    ok = ablation_control(_Y4, _REAL4, _ABL4, n=1, seed=0)
+    assert ok.n_resamples_used == 1
+    assert ok.delta_lo == ok.delta_hi == 0.5
+
+
+@pytest.mark.parametrize("n", [0, -3])
+def test_a_non_positive_resample_count_is_refused(n):
+    # Regression: n <= 0 ran zero resamples and leaked IndexError.
+    with pytest.raises(ValueError, match=rf"^n must be at least 1 resample, got {n}$"):
+        ablation_control(_Y4, _REAL4, _ABL4, n=n, seed=0)
+    assert ablation_control(_Y4, _REAL4, _ABL4, n=1, seed=0).n_resamples_used == 1
+
+
+def test_degenerate_input_messages_are_exact():
+    y, real, ablated = _case()
+    with pytest.raises(ValueError, match=r"^lengths differ: y=400, real=399, ablated=400$"):
+        ablation_control(y, real[:-1], ablated)
+    with pytest.raises(ValueError, match=r"^AUROC needs both classes present in y$"):
+        ablation_control(np.ones(10), np.arange(10.0), np.arange(10.0))
+    # Positive control: the same arrays, unbroken, run.
+    assert ablation_control(y, real, ablated, n=100).n_resamples_used == 100
