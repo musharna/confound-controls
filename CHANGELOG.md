@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ## [Unreleased]
 
+### Fixed
+
+- `balance_report` raised a bare `IndexError` when `pos`, `neg`,
+  `matched_pos` and `matched_neg` did not all have the same number of confound
+  columns, or when a group was empty (#18). It now raises a `ValueError` that
+  names the pair at fault (`unmatched:` / `matched:`) before indexing any
+  column. `standardized_mean_differences(..., reference=...)` now checks the
+  reference too: a reference wider than the compared groups was silently cut
+  to its first columns, a narrower one raised `IndexError`, and an empty one
+  returned `inf`.
+
 ## [0.4.0] - 2026-09-18
 
 ### Fixed

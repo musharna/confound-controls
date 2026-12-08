@@ -35,6 +35,21 @@ def _as_matrix(x) -> np.ndarray:
     return a
 
 
+def _as_groups(pos, neg, *, what: str = "") -> tuple:
+    """Both groups as matrices, rejected unless each has rows and they share columns.
+
+    Emptiness is checked first: `[]` becomes a (0, 1) matrix, so an empty group
+    would otherwise be reported as having one confound."""
+    pos, neg = _as_matrix(pos), _as_matrix(neg)
+    if not len(pos) or not len(neg):
+        raise ValueError(
+            f"{what}need both groups; got {len(pos)} positives and {len(neg)} negatives"
+        )
+    if pos.shape[1] != neg.shape[1]:
+        raise ValueError(f"{what}confound count differs: {pos.shape[1]} vs {neg.shape[1]}")
+    return pos, neg
+
+
 def _is_binary(*columns: np.ndarray) -> bool:
     return bool(np.isin(np.concatenate(columns), (0.0, 1.0)).all())
 
@@ -66,12 +81,16 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
     """
     if denominator not in _DENOMINATORS:
         raise ValueError(f"denominator must be one of {_DENOMINATORS}, got {denominator!r}")
-    pos, neg = _as_matrix(pos), _as_matrix(neg)
-    if pos.shape[1] != neg.shape[1]:
-        raise ValueError(f"confound count differs: {pos.shape[1]} vs {neg.shape[1]}")
-    if not len(pos) or not len(neg):
-        raise ValueError(f"need both groups; got {len(pos)} positives and {len(neg)} negatives")
-    ref_pos, ref_neg = (pos, neg) if reference is None else map(_as_matrix, reference)
+    pos, neg = _as_groups(pos, neg)
+    if reference is None:
+        ref_pos, ref_neg = pos, neg
+    else:
+        ref_pos, ref_neg = _as_groups(*reference, what="reference: ")
+        if ref_pos.shape[1] != pos.shape[1]:
+            raise ValueError(
+                f"confound count differs: {pos.shape[1]} compared, "
+                f"{ref_pos.shape[1]} in the reference"
+            )
     out = []
     for j in range(pos.shape[1]):
         binary = _is_binary(ref_pos[:, j], ref_neg[:, j])
@@ -147,8 +166,14 @@ def balance_report(
     it is a restatement of the mean difference and reads as extra evidence.
     """
     names = list(columns) if columns is not None else list(getattr(pos, "columns", []))
-    pos, neg = _as_matrix(pos), _as_matrix(neg)
-    matched_pos, matched_neg = _as_matrix(matched_pos), _as_matrix(matched_neg)
+    pos, neg = _as_groups(pos, neg, what="unmatched: ")
+    matched_pos, matched_neg = _as_groups(matched_pos, matched_neg, what="matched: ")
+    # Every shape check runs before any column is indexed: the SMDs validate
+    # their inputs, and the variance-ratio loop below indexes all four groups.
+    smd_before = standardized_mean_differences(pos, neg, denominator=denominator)
+    smd_after = standardized_mean_differences(
+        matched_pos, matched_neg, denominator=denominator, reference=(pos, neg)
+    )
     if not names:
         names = [f"x{j}" for j in range(pos.shape[1])]
     if len(names) != pos.shape[1]:
@@ -163,10 +188,8 @@ def balance_report(
         ratios.append(v_pos / v_neg if v_neg > 0 else float("inf" if v_pos > 0 else "nan"))
     return BalanceReport(
         columns=names,
-        smd_before=standardized_mean_differences(pos, neg, denominator=denominator),
-        smd_after=standardized_mean_differences(
-            matched_pos, matched_neg, denominator=denominator, reference=(pos, neg)
-        ),
+        smd_before=smd_before,
+        smd_after=smd_after,
         variance_ratio_after=ratios,
         n_positives_after=len(matched_pos),
         n_negatives_after=len(matched_neg),
