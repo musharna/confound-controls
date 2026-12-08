@@ -10,6 +10,7 @@ from confound_controls import (
     CONFIRMED,
     NOT_CONFIRMED,
     GroupedDelta,
+    ShuffleResult,
     confirm_knockout,
     dinucleotide_counts,
     dinucleotide_shuffle,
@@ -71,6 +72,45 @@ def test_require_changed_passes_on_a_real_shuffle():
 def test_short_sequences_are_reported_not_silently_returned():
     res = dinucleotide_shuffle("AC", seed=1)
     assert res.sequence == "AC" and not res.changed
+
+
+# Exact values, not invariants. "Counts preserved" and "changed" hold for every
+# permutation the algorithm could emit, so a mutant that drops the seed, reseeds
+# from the wrong offset, or skips the connectivity rejection still passes them.
+# Same (seq, seed) -> same shuffle is the reproducibility contract a published
+# ablation leans on; these pins are that contract, version to version.
+@pytest.mark.parametrize(
+    ("seed", "expected"),
+    [
+        # accepted on the first draw of last-edges
+        (0, ShuffleResult("ATAACACGGTTTTGTGTACAGCGCGCACG", True, 1)),
+        # two draws rejected by the connectivity check, so the per-attempt
+        # reseed (seed + 7919 * (attempt + 1)) decides the output
+        (1, ShuffleResult("ACACGCGTGTTGTTAACATTAGGCGCACG", True, 3)),
+    ],
+)
+def test_the_shuffle_is_pinned_per_seed(seed, expected):
+    assert dinucleotide_shuffle(SEQ, seed=seed) == expected
+
+
+def test_three_is_the_shortest_length_that_is_attempted():
+    # Below 3 nothing is tried (attempts == 0); at 3 the algorithm runs once
+    # and finds the only Eulerian path, which is the input itself.
+    assert dinucleotide_shuffle("AC", seed=0) == ShuffleResult("AC", False, 0)
+    assert dinucleotide_shuffle("ACA", seed=0) == ShuffleResult("ACA", False, 1)
+
+
+def test_exhausting_every_attempt_returns_the_input_flagged_unchanged():
+    # "ACG"*40 + "T": the only G->T edge must be G's last edge, so a random draw
+    # of last-edges passes the connectivity check about 1 time in 40 and the
+    # 50-attempt backstop fires for roughly 3 seeds in 10. Seed 1 exhausts all
+    # 50. (The sequence has exactly one Eulerian path, itself, so "unchanged" is
+    # also the right answer here.)
+    seq = "ACG" * 40 + "T"
+    assert dinucleotide_shuffle(seq, seed=1) == ShuffleResult(seq, False, 50)
+    # Positive control: one more attempt and the same seed reaches the success
+    # path, so the result above really is the backstop, not an early exit.
+    assert dinucleotide_shuffle(seq, seed=1, attempts=51) == ShuffleResult(seq, False, 51)
 
 
 def test_knockout_leaves_the_flanks_byte_identical():
