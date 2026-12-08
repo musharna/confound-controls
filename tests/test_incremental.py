@@ -151,30 +151,77 @@ def test_default_call_is_pinned_exactly():
     assert paired_delta_auroc(y, weak, strong) == res
 
 
-def test_resample_floor_is_exactly_half_of_n_and_inclusive():
+def _too_few(k, n, n_pos, n_neg):
+    return (
+        rf"^only {k} of {n} resamples contained both classes; the interval would "
+        rf"rest on too few replicates to mean anything \(n_pos={n_pos}, n_neg={n_neg}\)$"
+    )
+
+
+def test_resample_floor_is_a_true_half_of_n_and_inclusive():
     # Two rows, one per class: a resample has both classes with probability
-    # 1/2, so the count of usable resamples straddles the n // 2 floor. With
-    # n=9 the floor is 4 (not 4.5, not 3).
+    # 1/2, so the count of usable resamples straddles half of n. With n=9 the
+    # bar is 4.5: 5 usable passes, 4 is refused. (Until #16 the bar was
+    # `n // 2` = 4, which let 4 of 9 through.)
     y = np.array([1, 0])
     p_base, p_aug = np.array([0.2, 0.8]), np.array([0.8, 0.2])
 
-    # seed 0: draws valid,valid,invalid,invalid,invalid,valid,valid,invalid,
-    # invalid -> 4 usable, exactly at the floor. Accepted, and every usable
-    # resample counted (stopping at the first invalid draw would keep 2).
-    at_floor = paired_delta_auroc(y, p_base, p_aug, n=9, seed=0)
-    assert at_floor.n_resamples_used == 4
-    assert at_floor.auroc_base == 0.0
-    assert at_floor.auroc_augmented == 1.0
-    assert (at_floor.delta, at_floor.lo, at_floor.hi) == (1.0, 1.0, 1.0)
-    assert at_floor.p_delta_le_0 == 0.0
-    assert at_floor.verdict == ADDS
+    # seed 1: 5 usable, the fewest an odd n=9 accepts. Every usable resample
+    # is counted, not only those before the first unusable draw.
+    ok = paired_delta_auroc(y, p_base, p_aug, n=9, seed=1)
+    assert ok.n_resamples_used == 5
+    assert ok.auroc_base == 0.0
+    assert ok.auroc_augmented == 1.0
+    assert (ok.delta, ok.lo, ok.hi) == (1.0, 1.0, 1.0)
+    assert ok.p_delta_le_0 == 0.0
+    assert ok.verdict == ADDS
 
-    # seed 13: 3 usable, one below the floor -> refused, with the counts named.
-    with pytest.raises(
-        ValueError,
-        match=r"^only 3 of 9 resamples contained both classes; .*\(n_pos=1, n_neg=1\)$",
-    ):
+    # seed 0: 4 usable, exactly the old floored bar -> now refused.
+    with pytest.raises(ValueError, match=_too_few(4, 9, 1, 1)):
+        paired_delta_auroc(y, p_base, p_aug, n=9, seed=0)
+    # seed 13: 3 usable -> refused, with the counts named.
+    with pytest.raises(ValueError, match=_too_few(3, 9, 1, 1)):
         paired_delta_auroc(y, p_base, p_aug, n=9, seed=13)
+
+
+def test_even_n_accepts_exactly_half_and_refuses_one_fewer():
+    y = np.array([1, 0])
+    p_base, p_aug = np.array([0.2, 0.8]), np.array([0.8, 0.2])
+    # seed 0, n=10: 5 usable, exactly half -> accepted.
+    ok = paired_delta_auroc(y, p_base, p_aug, n=10, seed=0)
+    assert ok.n_resamples_used == 5
+    assert ok.verdict == ADDS
+    # seed 3, n=10: 4 usable -> refused.
+    with pytest.raises(ValueError, match=_too_few(4, 10, 1, 1)):
+        paired_delta_auroc(y, p_base, p_aug, n=10, seed=3)
+
+
+# Four rows, one positive: under RandomState(seed) the lone n=1 resample misses
+# the positive for seed 4 and holds both classes for seed 0.
+_Y4 = np.array([1, 0, 0, 0])
+_BASE4 = np.array([0.9, 0.1, 0.2, 0.3])
+_AUG4 = np.array([0.8, 0.2, 0.1, 0.3])
+
+
+def test_a_single_unusable_resample_is_a_ValueError_not_an_IndexError():
+    # Regression: `len(deltas) < n // 2` floored the bar to 0 at n=1, so a run
+    # whose only resample missed a class reached np.percentile([]) and leaked
+    # IndexError instead of the "too few replicates" refusal.
+    with pytest.raises(ValueError, match=_too_few(0, 1, 1, 3)):
+        paired_delta_auroc(_Y4, _BASE4, _AUG4, n=1, seed=4)
+    # Positive control: the same rows and n=1 with a usable resample succeed.
+    ok = paired_delta_auroc(_Y4, _BASE4, _AUG4, n=1, seed=0)
+    assert ok.n_resamples_used == 1
+    assert ok.lo == ok.hi
+
+
+@pytest.mark.parametrize("n", [0, -3])
+def test_a_non_positive_resample_count_is_refused(n):
+    # Regression: n <= 0 ran zero resamples and leaked IndexError.
+    with pytest.raises(ValueError, match=rf"^n must be at least 1 resample, got {n}$"):
+        paired_delta_auroc(_Y4, _BASE4, _AUG4, n=n, seed=0)
+    # Positive control: the smallest valid n runs.
+    assert paired_delta_auroc(_Y4, _BASE4, _AUG4, n=1, seed=0).n_resamples_used == 1
 
 
 def test_too_few_resamples_message_names_the_class_counts():
