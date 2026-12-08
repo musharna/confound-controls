@@ -14,6 +14,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   reference too: a reference wider than the compared groups was silently cut
   to its first columns, a narrower one raised `IndexError`, and an empty one
   returned `inf`.
+- `ablation_control` leaked a bare `IndexError` when `n <= 0`, or when `n=1`
+  and that one resample missed a class (#16): the "too few replicates" bar was
+  `n // 2`, which is 0 at `n=1`. It now raises `ValueError` for `n < 1`, and
+  refuses any run where fewer than half of the `n` resamples held both classes.
+  **Behaviour change** for odd `n` only: exactly `n // 2` usable resamples
+  (e.g. 2 of 5) used to pass and now raises. The default `n=2000` is unaffected.
 
 ## [0.4.0] - 2026-09-18
 
