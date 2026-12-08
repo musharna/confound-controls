@@ -121,3 +121,113 @@ def test_incremental_validity_rejects_mismatched_row_counts():
     y = rng.integers(0, 2, 50)
     with pytest.raises(ValueError, match="train rows differ"):
         incremental_validity(conf, conf, rng.normal(0, 1, 49), rng.normal(0, 1, 50), y, y)
+
+
+# --- Exact pins for paired_delta_auroc (#16: 27 surviving mutants) ---------
+#
+# The tests above check verdicts and signs, which a wrong default, a reseeded
+# RNG, a shifted percentile or a dropped result field all still satisfy. These
+# pin the exact values. The bootstrap uses np.random.RandomState, whose stream
+# numpy guarantees stable across versions, so the pins are exact; floats are
+# compared at 1e-12 only to absorb last-bit differences in roc_auc_score.
+
+EXACT = 1e-12
+
+
+def test_default_call_is_pinned_exactly():
+    # Defaults n=2000, seed=42. Every field of the result is pinned: a changed
+    # default, an unseeded RNG, a moved percentile or a field set to None fails.
+    y, weak, strong = _scores()
+    res = paired_delta_auroc(y, weak, strong)
+    assert res.auroc_base == pytest.approx(0.70475, abs=EXACT)
+    assert res.auroc_augmented == pytest.approx(0.961825, abs=EXACT)
+    assert res.delta == pytest.approx(0.257075, abs=EXACT)
+    assert res.lo == pytest.approx(0.2042952651883975, abs=EXACT)
+    assert res.hi == pytest.approx(0.31330278247950044, abs=EXACT)
+    assert res.p_delta_le_0 == 0.0
+    assert res.verdict == ADDS
+    assert res.n_resamples_used == 2000
+    # Determinism: the same call twice is the same result, not merely close.
+    assert paired_delta_auroc(y, weak, strong) == res
+
+
+def test_resample_floor_is_exactly_half_of_n_and_inclusive():
+    # Two rows, one per class: a resample has both classes with probability
+    # 1/2, so the count of usable resamples straddles the n // 2 floor. With
+    # n=9 the floor is 4 (not 4.5, not 3).
+    y = np.array([1, 0])
+    p_base, p_aug = np.array([0.2, 0.8]), np.array([0.8, 0.2])
+
+    # seed 0: draws valid,valid,invalid,invalid,invalid,valid,valid,invalid,
+    # invalid -> 4 usable, exactly at the floor. Accepted, and every usable
+    # resample counted (stopping at the first invalid draw would keep 2).
+    at_floor = paired_delta_auroc(y, p_base, p_aug, n=9, seed=0)
+    assert at_floor.n_resamples_used == 4
+    assert at_floor.auroc_base == 0.0
+    assert at_floor.auroc_augmented == 1.0
+    assert (at_floor.delta, at_floor.lo, at_floor.hi) == (1.0, 1.0, 1.0)
+    assert at_floor.p_delta_le_0 == 0.0
+    assert at_floor.verdict == ADDS
+
+    # seed 13: 3 usable, one below the floor -> refused, with the counts named.
+    with pytest.raises(
+        ValueError,
+        match=r"^only 3 of 9 resamples contained both classes; .*\(n_pos=1, n_neg=1\)$",
+    ):
+        paired_delta_auroc(y, p_base, p_aug, n=9, seed=13)
+
+
+def test_too_few_resamples_message_names_the_class_counts():
+    # Unequal classes (1 positive, 2 negatives) so a message that counts the
+    # wrong class, or the complement, reads differently.
+    y = np.array([1, 0, 0])
+    p_base, p_aug = np.array([0.2, 0.8, 0.1]), np.array([0.8, 0.2, 0.1])
+    msg = (
+        "only 1 of 4 resamples contained both classes; the interval would rest "
+        "on too few replicates to mean anything (n_pos=1, n_neg=2)"
+    )
+    with pytest.raises(ValueError) as exc:
+        paired_delta_auroc(y, p_base, p_aug, n=4, seed=3)
+    assert str(exc.value) == msg
+
+    # Positive control on the same rows: seed 0 keeps 3 of 4, one of which is
+    # an exact tie (delta 0), so p_delta_le_0 counts it: 2 of 3, not 1 of 3.
+    ok = paired_delta_auroc(y, p_base, p_aug, n=4, seed=0)
+    assert ok.n_resamples_used == 3
+    assert (ok.auroc_base, ok.auroc_augmented, ok.delta) == (0.5, 1.0, 0.5)
+    assert ok.lo == 0.0
+    assert ok.hi == pytest.approx(0.95, abs=EXACT)
+    assert ok.p_delta_le_0 == pytest.approx(2 / 3, abs=EXACT)
+    assert ok.verdict == NO_EFFECT
+
+
+def test_single_class_message_is_exact_and_two_classes_pass():
+    with pytest.raises(ValueError, match=r"^AUROC needs both classes present in y$"):
+        paired_delta_auroc(np.ones(10), np.arange(10.0), np.arange(10.0))
+    # Positive control: flip one label and the same scores are accepted.
+    y = np.r_[np.zeros(1), np.ones(9)]
+    res = paired_delta_auroc(y, np.arange(10.0), np.arange(10.0), n=50)
+    assert res.verdict == NO_EFFECT
+    assert res.delta == 0.0
+
+
+def test_underpowered_threshold_is_the_interval_width_strictly_exceeded():
+    # Straddling interval: lo < 0 < hi, so its width (hi - lo) and hi + lo
+    # differ, and a cap set exactly at the width is the > / >= boundary.
+    rng = np.random.default_rng(3)
+    y = np.r_[np.ones(10, int), np.zeros(10, int)]
+    a = y + rng.normal(0, 1.0, 20)
+    b = y + rng.normal(0, 1.0, 20)
+    base = paired_delta_auroc(y, a, b, n=500)
+    assert base.lo == pytest.approx(-0.11954761904761911, abs=EXACT)
+    assert base.hi == pytest.approx(0.48421578421578415, abs=EXACT)
+    assert base.p_delta_le_0 == pytest.approx(0.168, abs=EXACT)
+    assert base.verdict == NO_EFFECT
+    width = base.hi - base.lo
+
+    # A cap equal to the width is not exceeded: still NO_EFFECT.
+    assert paired_delta_auroc(y, a, b, n=500, max_ci_width=width).verdict == NO_EFFECT
+    # One ulp under the width is exceeded: UNDERPOWERED. hi + lo (~0.365) is
+    # far below this cap, so reading the sum instead of the width would miss it.
+    just_under = float(np.nextafter(width, 0.0))
+    assert paired_delta_auroc(y, a, b, n=500, max_ci_width=just_under).verdict == UNDERPOWERED
