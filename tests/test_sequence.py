@@ -1,5 +1,6 @@
 """Sequence ablation: the shuffle, the span controls, and the cluster bootstrap."""
 
+import random
 import subprocess
 import sys
 
@@ -18,6 +19,7 @@ from confound_controls import (
     knockout_span,
     sample_control_span,
 )
+from confound_controls.sequence import ControlSpan, _draw_start
 
 SEQ = "ACGTACGTTGCAACGTTTGCAGGCATACG"
 
@@ -284,3 +286,48 @@ def test_control_span_accepts_the_generator_this_package_uses_elsewhere():
     )
     assert span.disjoint
     assert span.end <= 100 or span.start >= 150
+
+
+# _draw_start promises [lo, hi] INCLUSIVE for each PRNG flavour it dispatches on,
+# and the three spell that three ways: Generator.integers and RandomState.randint
+# exclude `high`, random.Random.randint includes it. No test passed a
+# random.Random, none checked a Generator's bounds, and sample_control_span
+# always passes lo=0, so 9 mutants survived (#16): all five on the stdlib
+# branch, two Generator off-by-ones, and a dropped `lo` in both numpy branches.
+_EVERY_PRNG_FLAVOUR = pytest.mark.parametrize(
+    "make_rng",
+    [np.random.default_rng, np.random.RandomState, random.Random],
+    ids=["numpy-Generator", "numpy-RandomState", "stdlib-Random"],
+)
+
+
+@_EVERY_PRNG_FLAVOUR
+def test_draw_start_draws_every_value_from_lo_to_hi_and_nothing_else(make_rng):
+    # lo > 0 on purpose. sample_control_span only ever passes lo=0, where a call
+    # that drops `lo` (`randint(hi + 1)` draws from [0, hi]) is identical, so the
+    # public API cannot see a dropped `lo`.
+    rng = make_rng(0)
+    draws = [_draw_start(rng, 3, 5) for _ in range(200)]
+    # A set, not a seeded sequence: numpy does not freeze Generator streams and
+    # CPython does not freeze randint, so this must not hang on one stream; 200
+    # draws miss one of three values with probability < 1e-34. Both ends
+    # reached, nothing outside: an exclusive `hi` loses 5, a dropped `lo` adds
+    # 0..2, one step past `hi` adds 6.
+    assert set(draws) == {3, 4, 5}
+    # A Python int, not a numpy scalar, whichever flavour drew it.
+    assert {type(d) for d in draws} == {int}
+    # lo == hi: an exclusive draw over that range is empty and raises.
+    # sample_control_span asks for it whenever the control spans the sequence.
+    assert [_draw_start(rng, 4, 4) for _ in range(20)] == [4] * 20
+
+
+@_EVERY_PRNG_FLAVOUR
+def test_every_prng_flavour_can_place_a_control_span_flush_against_the_end(make_rng):
+    # test_control_span_can_be_placed_flush_against_the_end checks RandomState
+    # only. With (0, 5) taken, 5 is the only clear start in a length-10 sequence;
+    # a draw that excludes its upper bound never reaches it, and once every
+    # attempt misses, the fallback reports an overlapping start. attempts=200 so
+    # this does not hang on one stream either: an inclusive draw misses 5 on all
+    # 201 draws with probability (5/6)**201 < 1e-15.
+    span = sample_control_span(length=10, total=5, spans=[(0, 5)], rng=make_rng(0), attempts=200)
+    assert span == ControlSpan(5, 5, True)
