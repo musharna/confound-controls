@@ -154,6 +154,21 @@ def incremental_validity(
     model and manufactures the very lift this control is testing for -- the
     source computed it with GroupKFold for exactly that reason.
     """
+    # The float cast below keeps only the real part of complex input, and numpy
+    # merely warns, so both models were fitted and scored on numbers the caller
+    # never passed. scikit-learn refuses complex data, and so does
+    # paired_delta_auroc; refuse it here too, before the cast, by name.
+    for name, values in (
+        ("X_train_confounds", X_train_confounds),
+        ("X_test_confounds", X_test_confounds),
+        ("feature_train", feature_train),
+        ("feature_test", feature_test),
+    ):
+        if np.iscomplexobj(values):
+            raise ValueError(
+                f"{name} is complex; casting it to float would drop the imaginary part"
+            )
+
     X_train_confounds = np.asarray(X_train_confounds, dtype=float)
     X_test_confounds = np.asarray(X_test_confounds, dtype=float)
     feature_train = np.asarray(feature_train, dtype=float).reshape(-1, 1)
