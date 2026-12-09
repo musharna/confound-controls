@@ -75,6 +75,8 @@ def paired_delta_auroc(
         )
     if len(np.unique(y)) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    if n < 1:
+        raise ValueError(f"n must be at least 1 resample, got {n}")
 
     base = roc_auc_score(y, p_base)
     aug = roc_auc_score(y, p_augmented)
@@ -89,7 +91,10 @@ def paired_delta_auroc(
         # Same rows for both models -- that is what makes it paired.
         deltas.append(roc_auc_score(y[b], p_augmented[b]) - roc_auc_score(y[b], p_base[b]))
 
-    if len(deltas) < n // 2:
+    # Fewer than half, exactly. The bar was `n // 2`, which floors to 0 at n=1:
+    # a run whose only resample missed a class then took percentiles of an
+    # empty list and leaked IndexError. For odd n it also accepted 4 of 9.
+    if 2 * len(deltas) < n:
         raise ValueError(
             f"only {len(deltas)} of {n} resamples contained both classes; the "
             f"interval would rest on too few replicates to mean anything "

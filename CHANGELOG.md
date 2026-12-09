@@ -20,6 +20,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   refuses any run where fewer than half of the `n` resamples held both classes.
   **Behaviour change** for odd `n` only: exactly `n // 2` usable resamples
   (e.g. 2 of 5) used to pass and now raises. The default `n=2000` is unaffected.
+- `paired_delta_auroc` (and so `incremental_validity`) had the same defect as
+  `ablation_control` (#16): with `n <= 0`, or `n=1` and a lone resample that
+  missed a class, it leaked a bare `IndexError` from `np.percentile` of an
+  empty list. It now raises `ValueError` for `n < 1`, and refuses any run where
+  fewer than half of the `n` resamples held both classes. **Behaviour change**
+  for odd `n` only: exactly `n // 2` usable resamples (e.g. 4 of 9) used to
+  pass and now raises. The default `n=2000` is unaffected.
 
 ## [0.4.0] - 2026-09-18
 
