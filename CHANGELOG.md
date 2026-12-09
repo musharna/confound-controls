@@ -27,6 +27,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   fewer than half of the `n` resamples held both classes. **Behaviour change**
   for odd `n` only: exactly `n // 2` usable resamples (e.g. 4 of 9) used to
   pass and now raises. The default `n=2000` is unaffected.
+- `incremental_validity` accepted complex confounds or features and analysed
+  only their real part (#16). Its `np.asarray(..., dtype=float)` cast drops
+  the imaginary part with nothing but a numpy `ComplexWarning`, so both models
+  were fitted and scored on numbers the caller never passed: a feature whose
+  signal sat in its imaginary part was reported as `no-added-signal`.
+  scikit-learn, and so `paired_delta_auroc`, refuses complex data. It now
+  raises a `ValueError` naming the argument, before the cast. **Behaviour
+  change** for complex input only: a call that used to return a result (with
+  a `ComplexWarning`) now raises. Real-valued input of any dtype is unaffected.
 
 ## [0.4.0] - 2026-09-18
 

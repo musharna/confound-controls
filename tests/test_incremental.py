@@ -369,3 +369,24 @@ def test_incremental_validity_rejects_mismatched_row_counts():
     ok = incremental_validity(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, n=50)
     assert ok.n_resamples_used == 50
     assert ok == _iv_reference(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, n=50, seed=42)
+
+
+_IV_ARRAYS = ("X_train_confounds", "X_test_confounds", "feature_train", "feature_test")
+
+
+@pytest.mark.parametrize("position", range(4), ids=_IV_ARRAYS)
+def test_complex_input_is_refused_not_cast_to_its_real_part(position):
+    # Regression (#16): np.asarray(..., dtype=float) kept only the real part of
+    # complex input, with nothing but a numpy ComplexWarning, so the verdict
+    # described numbers the caller never passed. scikit-learn -- and so
+    # paired_delta_auroc -- refuses complex data; so does this, by name.
+    data = list(_iv_data(seed=5))
+    # Positive control: the same values, real, are accepted.
+    ok = incremental_validity(*data, n=50)
+    assert ok == _iv_reference(*data, n=50, seed=42)
+
+    data[position] = data[position] + 1j
+    name = _IV_ARRAYS[position]
+    msg = rf"^{name} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        incremental_validity(*data, n=50)
