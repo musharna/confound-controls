@@ -1,5 +1,7 @@
 """Paired-delta tests against data with a known answer."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -11,6 +13,7 @@ from confound_controls import (
     incremental_validity,
     paired_delta_auroc,
 )
+from confound_controls.incremental import _fit_predict
 
 
 def _scores(n=400, seed=0):
@@ -113,14 +116,6 @@ def test_incremental_validity_detects_a_feature_that_adds_nothing():
     good_tr, good_te = y_tr + rng.normal(0, 0.3, n), y_te + rng.normal(0, 0.3, n)
     res2 = incremental_validity(conf_tr, conf_te, good_tr, good_te, y_tr, y_te, n=500)
     assert res2.verdict == ADDS, res2
-
-
-def test_incremental_validity_rejects_mismatched_row_counts():
-    rng = np.random.default_rng(2)
-    conf = rng.normal(0, 1, (50, 2))
-    y = rng.integers(0, 2, 50)
-    with pytest.raises(ValueError, match="train rows differ"):
-        incremental_validity(conf, conf, rng.normal(0, 1, 49), rng.normal(0, 1, 50), y, y)
 
 
 # --- Exact pins for paired_delta_auroc (#16: 27 surviving mutants) ---------
@@ -278,3 +273,99 @@ def test_underpowered_threshold_is_the_interval_width_strictly_exceeded():
     # far below this cap, so reading the sum instead of the width would miss it.
     just_under = float(np.nextafter(width, 0.0))
     assert paired_delta_auroc(y, a, b, n=500, max_ci_width=just_under).verdict == UNDERPOWERED
+
+
+# --- Exact pins for incremental_validity (#16: 28 surviving mutants) -------
+#
+# incremental_validity is glue: cast the inputs to float, check row counts,
+# fit a confound-only and a confound+feature model, and hand both models'
+# test-set predictions to paired_delta_auroc. Its survivors were all wiring no
+# test looked at: the defaults, the float cast, which shape each error message
+# names, and whether seed, n and max_ci_width reach the bootstrap.
+#
+# Each result is compared exactly, field by field, with paired_delta_auroc run
+# on the two models' predictions rebuilt from _fit_predict. That holds on any
+# scikit-learn or SciPy. A literal AUROC holds only while L-BFGS-B's last
+# digits do: they agree today on the three locked CI stacks, but Dependabot
+# moves them weekly and tests.yml installs unlocked. Literals are pinned only
+# where no model is involved: resample counts, messages, and verdicts at a cap
+# taken from the same run.
+
+
+def _iv_data(seed, n_train=200, n_test=200):
+    """Two confounds that carry the label, and a feature that carries none.
+
+    RandomState, not default_rng: its stream is frozen (NEP 19), so the
+    fixture properties these tests rely on hold on every numpy.
+    """
+    rng = np.random.RandomState(seed)
+    y_tr = np.r_[np.ones(n_train // 2, int), np.zeros(n_train - n_train // 2, int)]
+    y_te = np.r_[np.ones(n_test // 2, int), np.zeros(n_test - n_test // 2, int)]
+
+    def confounds(y):
+        return np.column_stack([y + rng.normal(0, 1, len(y)), 0.5 * y + rng.normal(0, 1, len(y))])
+
+    conf_tr, conf_te = confounds(y_tr), confounds(y_te)
+    return conf_tr, conf_te, rng.normal(0, 1, n_train), rng.normal(0, 1, n_test), y_tr, y_te
+
+
+def _iv_reference(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, **kwargs):
+    """incremental_validity rebuilt from its parts: what it must equal exactly."""
+    p_base = _fit_predict(conf_tr, y_tr, conf_te)
+    p_aug = _fit_predict(np.column_stack([conf_tr, f_tr]), y_tr, np.column_stack([conf_te, f_te]))
+    return paired_delta_auroc(y_te, p_base, p_aug, **kwargs)
+
+
+def test_incremental_validity_defaults_are_seed_42_and_2000_resamples():
+    data = _iv_data(seed=0)
+    res = incremental_validity(*data)
+    assert res.n_resamples_used == 2000
+    assert res == _iv_reference(*data, n=2000, seed=42, max_ci_width=None)
+
+
+def test_incremental_validity_passes_seed_n_and_max_ci_width_to_the_bootstrap():
+    data = _iv_data(seed=1)
+    res = incremental_validity(*data, seed=7, n=300)
+    assert res.n_resamples_used == 300
+    assert res == _iv_reference(*data, n=300, seed=7)
+    # The feature is noise and the interval straddles zero, so the cap below
+    # is what decides between NO_EFFECT and UNDERPOWERED.
+    assert res.lo < 0 < res.hi
+    assert res.verdict == NO_EFFECT
+
+    # The cap arrives unchanged: the interval's own width is not exceeded, one
+    # ulp under it is, and the verdict is the only field that moves.
+    width = res.hi - res.lo
+    assert incremental_validity(*data, seed=7, n=300, max_ci_width=width) == res
+    just_under = float(np.nextafter(width, 0.0))
+    capped = incremental_validity(*data, seed=7, n=300, max_ci_width=just_under)
+    assert capped == dataclasses.replace(res, verdict=UNDERPOWERED)
+
+
+def test_incremental_validity_computes_in_float64_whatever_the_input_dtype():
+    # float16 inputs give exactly the result for the same numbers held as
+    # float64. Without the up-front cast, StandardScaler keeps float16 and
+    # rounds the scaled confounds -- the training rows or the test rows -- and
+    # on 3000 test rows that reorders enough pairs to move auroc_base.
+    conf_tr, conf_te, f_tr, f_te, y_tr, y_te = _iv_data(seed=4, n_test=3000)
+    half = [a.astype(np.float16) for a in (conf_tr, conf_te, f_tr, f_te)]
+    res = incremental_validity(*half, y_tr, y_te, n=20)
+    assert res.n_resamples_used == 20
+    full = [a.astype(np.float64) for a in half]
+    assert res == _iv_reference(*full, y_tr, y_te, n=20, seed=42)
+
+
+def test_incremental_validity_rejects_mismatched_row_counts():
+    # Full messages, train side and test side: each names both ROW counts.
+    # The confounds have 2 columns and the feature 1, so a message built from
+    # a column count reads differently.
+    conf_tr, conf_te, f_tr, f_te, y_tr, y_te = _iv_data(seed=3, n_train=50, n_test=40)
+    with pytest.raises(ValueError, match=r"^train rows differ: confounds=50, feature=49$"):
+        incremental_validity(conf_tr, conf_te, f_tr[:-1], f_te, y_tr, y_te)
+    with pytest.raises(ValueError, match=r"^test rows differ: confounds=40, feature=41$"):
+        incremental_validity(conf_tr, conf_te, f_tr, np.r_[f_te, 0.0], y_tr, y_te)
+
+    # Positive control: the same arrays with their rows aligned are accepted.
+    ok = incremental_validity(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, n=50)
+    assert ok.n_resamples_used == 50
+    assert ok == _iv_reference(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, n=50, seed=42)
