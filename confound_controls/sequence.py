@@ -271,6 +271,14 @@ def grouped_delta_ci(
     `min_groups` guards the case the source did not check -- with a handful of
     clusters the percentile interval is a number, not evidence.
     """
+    # The float casts below keep only the real part of complex scores, and numpy
+    # merely warns, so the interval described numbers the caller never passed.
+    # Refuse them before the cast, by name, as incremental_validity does.
+    for name, values in (("real", real), ("ko", ko)):
+        if np.iscomplexobj(values):
+            raise ValueError(
+                f"{name} is complex; casting it to float would drop the imaginary part"
+            )
     real = np.asarray(real, dtype=float)
     ko = np.asarray(ko, dtype=float)
     groups = np.asarray(groups)

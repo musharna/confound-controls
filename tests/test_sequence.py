@@ -301,6 +301,24 @@ def test_scores_are_cast_to_float64_before_they_are_differenced():
     assert grouped_delta_ci(real, ko, np.arange(12)) == GroupedDelta(0.0, 0.0, 0.0, 12)
 
 
+@pytest.mark.parametrize("position", [0, 1], ids=["real", "ko"])
+def test_complex_scores_are_refused_not_cast_to_their_real_part(position):
+    # Regression (#16): the float casts kept only the real part of complex
+    # scores, with nothing but a numpy ComplexWarning, so an effect of 0.5j on
+    # every row came back as GroupedDelta(0.0, 0.0, 0.0, ...): no effect at
+    # all. incremental_validity refuses complex input for the same reason
+    # (#26); so does this, by name.
+    scores = [_REAL, _KO]
+    # Positive control: the same values, real, are accepted.
+    assert grouped_delta_ci(*scores, _FAMILY) == _PINNED
+    scores[position] = np.add(scores[position], 1j)
+    with pytest.raises(ValueError) as exc:
+        grouped_delta_ci(*scores, _FAMILY)
+    name = ("real", "ko")[position]
+    msg = f"{name} is complex; casting it to float would drop the imaginary part"
+    assert str(exc.value) == msg
+
+
 def _gd(mean, lo, hi):
     return GroupedDelta(mean, lo, hi, 12)
 
