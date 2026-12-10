@@ -115,6 +115,39 @@ def test_exhausting_every_attempt_returns_the_input_flagged_unchanged():
     assert dinucleotide_shuffle(seq, seed=1, attempts=51) == ShuffleResult(seq, False, 51)
 
 
+# Regression (#16): two surviving mutants -- the count re-check's `and` made
+# `or`, and the post-walk reseed made `rng = None` -- could only be told from the
+# original on a non-str seq, and there the original was wrong. The walk is
+# joined into a str and its dinucleotide counts compared with the input's, so a
+# tuple never matched its own counts: every attempt was discarded and it came
+# back ShuffleResult(seq, False, 50) on every seed, which require_changed()
+# blames on the sequence. A list, array or bytes raised an unrelated TypeError
+# mid-shuffle, or came back unchanged when every draw was rejected; a non-str
+# shorter than 3 came back with attempts=0.
+_SEQ_SEED0 = ShuffleResult("ATAACACGGTTTTGTGTACAGCGCGCACG", True, 1)
+
+
+@pytest.mark.parametrize(
+    ("seq", "type_name", "as_str", "expected"),
+    [
+        (tuple(SEQ), "tuple", SEQ, _SEQ_SEED0),
+        (list(SEQ), "list", SEQ, _SEQ_SEED0),
+        (np.array(list(SEQ)), "ndarray", SEQ, _SEQ_SEED0),
+        (SEQ.encode(), "bytes", SEQ, _SEQ_SEED0),
+        (tuple("AC"), "tuple", "AC", ShuffleResult("AC", False, 0)),
+    ],
+    ids=["tuple", "list", "ndarray", "bytes", "short-tuple"],
+)
+def test_a_non_str_sequence_is_refused_not_reported_unshuffleable(seq, type_name, as_str, expected):
+    msg = rf"^seq must be a str, got {type_name}; the shuffle is assembled and returned as a str$"
+    with pytest.raises(TypeError, match=msg):
+        dinucleotide_shuffle(seq, seed=0)
+    # Positive control: the same bases as a str -- or a str subclass -- shuffle
+    # (or, below length 3, come back unattempted) exactly as before.
+    assert dinucleotide_shuffle(as_str, seed=0) == expected
+    assert dinucleotide_shuffle(np.str_(as_str), seed=0) == expected
+
+
 def test_knockout_leaves_the_flanks_byte_identical():
     res = knockout_span(SEQ, 8, 20, seed=0)
     assert res.changed
@@ -210,6 +243,113 @@ def test_mismatched_shapes_raise():
     real, ko, groups = _clustered()
     with pytest.raises(ValueError, match="shapes differ"):
         grouped_delta_ci(real[:-1], ko, groups)
+
+
+# The tests above compare interval WIDTHS and check `excludes_zero`. Both still
+# hold when the seed, n, the percentiles or the rows that make up a family
+# change, so 18 of grouped_delta_ci's 68 mutants survived (#16). These pin values.
+#
+# 12 paralog families of 1 to 4 rows, labels non-contiguous and interleaved, as
+# real family ids are. Integer scores make every resample mean an exact
+# fl(sum / count) whatever order numpy sums in, and RandomState's stream is
+# frozen, so the pins do not move with the numpy version.
+_FAMILY = [
+    106, 115, 127, 109, 112, 133, 115, 124, 118, 115, 100, 124, 118, 106, 112,
+    118, 124, 121, 118, 133, 133, 112, 124, 109, 112, 103, 121, 130, 115, 103,
+]  # fmt: skip
+_REAL = [
+    -49, -17, 41, -15, -24, -46, -27, 61, 67, -20, 4, 58, 59, -54, -34,
+    65, 64, -26, 61, -48, -37, -28, 64, -18, -34, 61, -29, 62, -16, 66,
+]  # fmt: skip
+_KO = [
+    8, 7, 1, 4, 8, 2, 0, 3, 9, 5, 6, 1, 2, 0, 0,
+    8, 8, 4, 1, 1, 9, 2, 8, 3, 0, 4, 2, 2, 8, 6,
+]  # fmt: skip
+# The 30 deltas sum to 89.
+_PINNED = GroupedDelta(89 / 30, -25.039351851851855, 30.395202020202014, 12)
+
+
+def _families(*labels):
+    """The rows of the families named, in their original order."""
+    keep = [i for i, g in enumerate(_FAMILY) if g in labels]
+    return [_REAL[i] for i in keep], [_KO[i] for i in keep], [_FAMILY[i] for i in keep]
+
+
+def test_grouped_delta_ci_is_pinned_at_its_defaults():
+    # 2000 resamples, seed 42, the 2.5th and 97.5th percentiles, whole families
+    # drawn with replacement: changing any one of them moves lo or hi on this
+    # data. Of seeds 0 to 19,999 only 42 gives either bound, so a draw that
+    # ignores the seed has no realistic chance of matching them.
+    assert grouped_delta_ci(_REAL, _KO, _FAMILY) == _PINNED
+    # The defaults are the ones the signature states.
+    assert grouped_delta_ci(_REAL, _KO, _FAMILY, n=2000, seed=42, min_groups=5) == _PINNED
+
+
+def test_five_families_clear_the_default_bar_and_four_do_not():
+    # min_groups defaults to 5 and refuses FEWER families than that, so exactly
+    # 5 is enough. The 11 deltas of these five sum to -166.
+    five = grouped_delta_ci(*_families(100, 103, 106, 109, 112))
+    assert five == GroupedDelta(-166 / 11, -41.666666666666664, 27.1, 5)
+    # One family fewer is refused, and the whole message says why.
+    with pytest.raises(ValueError) as exc:
+        grouped_delta_ci(*_families(100, 103, 106, 109))
+    assert str(exc.value) == (
+        "only 4 distinct group(s); a cluster bootstrap resamples groups, so the "
+        "interval would be drawn from at most 4 distinct values. Pass "
+        "min_groups=1 to override if you know what that interval means."
+    )
+
+
+def test_no_observations_are_refused_but_a_single_one_is_not():
+    # Refused by name before the family count is looked at, even with that bar
+    # waived: min_groups=0 would otherwise reach the bootstrap with nothing.
+    for min_groups in (5, 0):
+        with pytest.raises(ValueError) as exc:
+            grouped_delta_ci([], [], [], min_groups=min_groups)
+        assert str(exc.value) == "no observations"
+    # Positive control: one row is an observation. With the family bar waived,
+    # every resample is that row, so the interval collapses onto its delta.
+    one = grouped_delta_ci([1.0], [0.25], ["solo"], min_groups=1)
+    assert one == GroupedDelta(0.75, 0.75, 0.75, 1)
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+    reason="long double is float64 on this platform, so the cast has nothing to round",
+)
+def test_scores_are_cast_to_float64_before_they_are_differenced():
+    # For every dtype float64 holds exactly, dropping one of the two casts
+    # changes nothing: numpy promotes the uncast array against the other, cast,
+    # one. Long double is what the cast rounds. Where it is wider than float64
+    # (80-bit on x86-64 Linux) a dropped cast keeps bits the other platforms
+    # never see, so float64 throughout is the answer that does not depend on
+    # the machine.
+    #
+    # 1 + k * 2**-60 fits long double's 63-bit fraction, not float64's 52, and
+    # rounds to exactly 1.0, so after the cast every delta is exactly 0.
+    extra = np.longdouble(2) ** -60 * np.arange(1, 13)
+    real, ko = 1 + extra, 1 + 2 * extra
+    assert (real != real.astype(float)).all() and (ko != ko.astype(float)).all()
+    assert (real.astype(float) == 1.0).all() and (ko.astype(float) == 1.0).all()
+    assert grouped_delta_ci(real, ko, np.arange(12)) == GroupedDelta(0.0, 0.0, 0.0, 12)
+
+
+@pytest.mark.parametrize("position", [0, 1], ids=["real", "ko"])
+def test_complex_scores_are_refused_not_cast_to_their_real_part(position):
+    # Regression (#16): the float casts kept only the real part of complex
+    # scores, with nothing but a numpy ComplexWarning, so an effect of 0.5j on
+    # every row came back as GroupedDelta(0.0, 0.0, 0.0, ...): no effect at
+    # all. incremental_validity refuses complex input for the same reason
+    # (#26); so does this, by name.
+    scores = [_REAL, _KO]
+    # Positive control: the same values, real, are accepted.
+    assert grouped_delta_ci(*scores, _FAMILY) == _PINNED
+    scores[position] = np.add(scores[position], 1j)
+    with pytest.raises(ValueError) as exc:
+        grouped_delta_ci(*scores, _FAMILY)
+    name = ("real", "ko")[position]
+    msg = f"{name} is complex; casting it to float would drop the imaginary part"
+    assert str(exc.value) == msg
 
 
 def _gd(mean, lo, hi):

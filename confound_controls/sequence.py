@@ -111,6 +111,17 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
     Returns a ShuffleResult -- check `.changed` (or call `.require_changed()`)
     before using the output as an ablation.
     """
+    # The body only works on a str: it joins the walk into one and compares
+    # dinucleotide counts with the input's. Nothing else was refused: a tuple
+    # never matched its own counts and came back "unchanged" on every seed,
+    # which require_changed() blamed on the sequence; a list, array or bytes
+    # raised an unrelated TypeError mid-shuffle, or came back unchanged when
+    # every draw was rejected (#16). Refuse anything else first.
+    if not isinstance(seq, str):
+        raise TypeError(
+            f"seq must be a str, got {type(seq).__name__}; "
+            f"the shuffle is assembled and returned as a str"
+        )
     if len(seq) < 3:
         return ShuffleResult(seq, False, 0)
 
@@ -271,6 +282,14 @@ def grouped_delta_ci(
     `min_groups` guards the case the source did not check -- with a handful of
     clusters the percentile interval is a number, not evidence.
     """
+    # The float casts below keep only the real part of complex scores, and numpy
+    # merely warns, so the interval described numbers the caller never passed.
+    # Refuse them before the cast, by name, as incremental_validity does.
+    for name, values in (("real", real), ("ko", ko)):
+        if np.iscomplexobj(values):
+            raise ValueError(
+                f"{name} is complex; casting it to float would drop the imaginary part"
+            )
     real = np.asarray(real, dtype=float)
     ko = np.asarray(ko, dtype=float)
     groups = np.asarray(groups)
