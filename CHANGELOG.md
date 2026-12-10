@@ -61,6 +61,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   only: a call that used to return now raises `ValueError`. Input with no
   missing value, and float or complex input, are unaffected. Structured
   dtypes and numpy's `StringDType` keep the old comparison.
+- `propensity_logit` accepted complex confounds and fitted only their real
+  part (#16). Its `np.asarray(..., dtype=float)` cast drops the imaginary
+  part with nothing but a numpy `ComplexWarning`, whether the array is complex
+  or an object array (a DataFrame with a bool column and an object column,
+  say) holds numpy complex scalars. Confounds whose imaginary part alone
+  separated the classes got the moderate fit of their real part, while the
+  same numbers as two real columns are refused as separated. It now raises a
+  `ValueError` naming the argument, before the cast, for a complex array and
+  for complex values in an object array. **Behaviour change** for complex
+  input to `propensity_logit` only: a call that used to return logits (with a
+  `ComplexWarning`) now raises, and Python `complex` values in an object
+  array, which leaked the cast's bare `TypeError`, now raise this
+  `ValueError`. Real-valued input of any dtype, object arrays included, gives
+  the same logits, bit for bit. `match_negatives(..., method="propensity")` is
+  unchanged: it still casts complex input to its real part itself, before it
+  calls `propensity_logit`.
 
 ## [0.4.0] - 2026-09-18
 
