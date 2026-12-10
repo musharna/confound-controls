@@ -77,6 +77,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   the same logits, bit for bit. `match_negatives(..., method="propensity")` is
   unchanged: it still casts complex input to its real part itself, before it
   calls `propensity_logit`.
+- `grouped_delta_ci` had the same defect (#16): complex `real` or `ko` scores
+  went through `np.asarray(..., dtype=float)`, which keeps only the real part
+  with nothing but a numpy `ComplexWarning`, so the interval described numbers
+  the caller never passed. A knockout effect of `0.5j` on every row came back
+  as `mean = lo = hi = 0.0`, i.e. no effect. It now raises a `ValueError`
+  naming the argument, before the cast. **Behaviour change** for complex input
+  only, even when every imaginary part is zero: a call that used to return a
+  result (with a `ComplexWarning`) now raises. Real-valued input of any dtype
+  is unaffected.
 
 ## [0.4.0] - 2026-09-18
 
