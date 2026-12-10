@@ -224,13 +224,27 @@ def match_negatives(
             limit = float(caliper * np.r_[pos_logit, neg_logit].std(ddof=1))
     else:
         allv = np.vstack([pos_vecs, neg_vecs])
-        mu, sd = allv.mean(0), allv.std(0)
+        mu = allv.mean(0)
+        # Standardise in units of `scale`, the largest power of two at or below
+        # each column's largest deviation from the mean (the next one up is inf
+        # for deviations from 2**1023), not in the column's own units. There the
+        # SD squares every deviation, and a square leaves the float range long
+        # before the deviation does: it is 0 below ~1e-162, so a column that
+        # varied only that little got sd == 0 and was matched as if constant,
+        # and inf above ~1e154, so a column that varied that much dropped out;
+        # and an SD under the smallest float (~5e-324) is 0 however it is
+        # computed. In units of `scale` the largest deviation is in [1, 2), so
+        # the SD is 0 only when every deviation is. A power of two divides
+        # exactly, so where the squares were in range the SD is the same as
+        # before, only expressed in units of `scale`.
+        scale = np.ldexp(0.5, np.frexp(np.abs(allv - mu).max(0))[1])
+        sd = (allv / scale).std(0)
         # A confound that is constant across every sample carries no information;
         # dividing by its zero spread would produce nan distances and match at
         # random, which looks exactly like a successful match.
         sd = np.where(sd == 0, 1.0, sd)
-        pos_s = (pos_vecs - mu) / sd
-        neg_s = (neg_vecs - mu) / sd
+        pos_s = (pos_vecs - mu) / scale / sd
+        neg_s = (neg_vecs - mu) / scale / sd
 
     tree = cKDTree(neg_s)
     used: set[int] = set()

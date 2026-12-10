@@ -181,7 +181,21 @@ def test_complex_input_is_refused_not_cast_to_its_real_part(which, method):
         match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
 
 
-def test_each_confound_is_centred_and_scaled_on_its_own_column():
+@pytest.mark.parametrize(
+    "scale",
+    [
+        pytest.param([2.0**-30, 1.0], id="time/2**30"),
+        pytest.param([1.0, 16.0], id="gc*16"),
+        # Regression (#16): the SD squared each raw deviation. Time in units of
+        # 2**600 ns deviates by ~1e-172 and its squares underflowed to 0, so the
+        # column got sd == 0, was matched as if constant, and B came out at
+        # distance 0.0. GC times 2**600 deviates by ~1e179 and its squares
+        # overflowed, so sd == inf, the column dropped out, and A was picked.
+        pytest.param([2.0**-600, 1.0], id="time/2**600-underflow"),
+        pytest.param([1.0, 2.0**600], id="gc*2**600-overflow"),
+    ],
+)
+def test_each_confound_is_centred_and_scaled_on_its_own_column(scale):
     # Two confounds on wildly different scales: when a sample was collected, in
     # epoch nanoseconds (~2**60), and its GC fraction. Each column is built so its
     # mean and SD are exact (2**60 and 2**30; 0.5 and 1/16), which makes every
@@ -196,10 +210,32 @@ def test_each_confound_is_centred_and_scaled_on_its_own_column():
     pos, neg = np.array([rows["pos"]]), np.array([rows[k] for k in ids])
     res = match_negatives(pos, ids, neg)
     assert res == MatchResult(["B"], [], 1, 5, [0], [1.0])
-    # The units of a confound do not matter: the time in units of 2**30 ns, or
-    # GC in sixteenths, gives the identical result (power-of-two scales, so exact).
-    for scale in ([2.0**-30, 1.0], [1.0, 16.0]):
-        assert match_negatives(pos * scale, ids, neg * scale) == res
+    # The units of a confound do not matter: the same confounds in other units
+    # give the identical result (power-of-two scales, so every value stays exact).
+    assert match_negatives(pos * scale, ids, neg * scale) == res
+
+
+@pytest.mark.parametrize(
+    ("p", "n", "s"),
+    [
+        pytest.param(1.0, -1.0, 2.0**1023, id="deviation-2**1023"),
+        pytest.param(1.5, -0.25, 2.0**1023, id="value+mean-overflows"),
+        pytest.param(1.0, 0.0, 2.0**-1074, id="sd-below-the-smallest-float"),
+    ],
+)
+def test_a_confound_at_either_end_of_the_float_range_is_still_standardised(p, n, s):
+    # Regression (#16), out to the ends of the float range. One positive and one
+    # negative standardise to exactly +1 and -1 (two values a, b: mean (a+b)/2,
+    # SD |a-b|/2), so the pair is exactly 2.0 apart whatever power of two s
+    # scales it by. In the column's own units the first two SDs overflowed
+    # (sd == inf: 0.0 apart); the first also needs a scale that is not itself
+    # inf, and in the second value + mean overflows though the mean does not.
+    # The third SD, 2**-1075, is under the smallest float, so in the column's own
+    # units it is 0 however it is computed and the column was matched as constant.
+    expected = MatchResult(["n"], [], 1, 1, [0], [2.0])
+    # Positive control: the same pair unscaled.
+    assert match_negatives([[p]], ["n"], [[n]]) == expected
+    assert match_negatives([[p * s]], ["n"], [[n * s]]) == expected
 
 
 def test_a_pair_exactly_at_the_caliper_is_kept_and_one_ulp_outside_is_not():

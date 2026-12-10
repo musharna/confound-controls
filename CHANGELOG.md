@@ -47,6 +47,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `ComplexWarning`) now raises. So does a complex array whose imaginary parts
   are all 0, and a nested list of Python complex numbers, which used to raise
   numpy's `TypeError`. Real-valued input of any dtype is unaffected.
+- `match_negatives` (`method="nearest"`, the default) treated a confound as
+  constant when its deviations from the mean were all below ~1e-162, and
+  dropped it when they reached ~1e154 (#16). Its standard deviation squares
+  each deviation, and the squares underflowed to 0 (`sd == 0`: the column
+  stayed in raw units, where its distances vanish) or overflowed
+  (`sd == inf`: every standardised value became 0). So a confound's units
+  decided whether it was matched on at all. Each column is now standardised
+  in units of the largest power of two at or below its largest deviation, a
+  scale in which the standard deviation stays in range and is 0 only when
+  every deviation is. **Behaviour change** only where the squared
+  deviations, or their sum, left the normal float range (deviations below
+  ~1e-154, or from roughly 1e152 up to the float maximum): such a column is
+  now standardised like any other. Every other input gives the same match as
+  before (bit-identical on 4,000 seeded random inputs at scales from 1e-150
+  to 1e150).
 
 ## [0.4.0] - 2026-09-18
 
