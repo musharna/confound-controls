@@ -283,3 +283,81 @@ def test_degenerate_input_messages_are_exact():
         ablation_control(np.ones(10), np.arange(10.0), np.arange(10.0))
     # Positive control: the same arrays, unbroken, run.
     assert ablation_control(y, real, ablated, n=100).n_resamples_used == 100
+
+
+# --- assert_ablation_changed_input, pinned (#16). Survivors 1 and 2 changed the
+# default `name`, which no test read; 9, 12 and 15 sent a float-and-integer pair
+# to the exact comparison instead of the tolerant one, and no test mixed dtypes.
+
+_INERT = (
+    "the ablated input is identical to the real input, so the ablation did "
+    "nothing. Every downstream comparison would report the model as surviving "
+    "it -- the strongest possible result, obtained by doing nothing."
+)
+_SHAPES = "these are meant to be the same inputs with structure destroyed"
+
+
+def _refusal(real, ablated, **kwargs):
+    """The guard's whole refusal message; the test fails if it did not refuse."""
+    with pytest.raises(ValueError) as refused:
+        assert_ablation_changed_input(real, ablated, **kwargs)
+    return str(refused.value)
+
+
+def test_every_refusal_is_exact_and_names_the_ablation():
+    real = np.array([0.0, 1.0, 2.0])
+    # The default name leads both refusals. Mutants 1 and 2 changed it (to a
+    # padded and an upper-case spelling); only a whole-message check reads it.
+    assert _refusal(real, real.copy()) == "ablation: " + _INERT
+    assert _refusal(np.zeros((4, 2)), np.zeros((4, 3))) == (
+        f"ablation: shapes differ, real=(4, 2) ablated=(4, 3); {_SHAPES}"
+    )
+    # A caller's name replaces it in both.
+    assert _refusal(real, real.copy(), name="dinucleotide shuffle") == (
+        "dinucleotide shuffle: " + _INERT
+    )
+    assert _refusal(real, real[:2], name="dinucleotide shuffle") == (
+        f"dinucleotide shuffle: shapes differ, real=(3,) ablated=(2,); {_SHAPES}"
+    )
+    # Positive control: the same input, actually ablated, passes. The guard
+    # returns None and nothing else.
+    assert assert_ablation_changed_input(real, real[::-1]) is None
+    assert assert_ablation_changed_input(real, real[::-1], name="dinucleotide shuffle") is None
+
+
+_NEAR_3 = 3.0 + 1e-9  # equal to 3 within allclose's tolerance, unequal exactly
+
+
+@pytest.mark.parametrize(
+    ("real", "ablated"),
+    [
+        (np.array([1, 2, 3]), np.array([1.0, 2.0, _NEAR_3])),
+        (np.array([1.0, 2.0, _NEAR_3]), np.array([1, 2, 3])),
+        (np.array([1, 2, 3]), np.array([1, 2, 3 + 1e-9j])),
+        (np.array([1, 2, 3 + 1e-9j]), np.array([1, 2, 3])),
+    ],
+    ids=["int-float", "float-int", "int-complex", "complex-int"],
+)
+def test_a_float_on_EITHER_side_selects_the_tolerant_comparison(real, ablated):
+    # An ablation that only round-tripped integer input through float
+    # arithmetic did nothing, and must be refused. Mutant 9 (`or` -> `and`)
+    # needed a float on BOTH sides; 12 and 15 ("fc" -> "FC") ignored real's
+    # dtype and ablated's respectively. Each compared exactly instead.
+    assert not np.array_equal(real, ablated)  # the exact comparison misses it
+    assert _refusal(real, ablated) == "ablation: " + _INERT
+    # Positive control: the same dtypes with a real change pass.
+    changed = ablated.copy()
+    changed[1] += 1
+    assert assert_ablation_changed_input(real, changed) is None
+
+
+def test_integers_on_both_sides_compare_exactly():
+    # The other side of the same dispatch: no float anywhere, so equality is
+    # exact. One unit on a large integer id is a change, although allclose's
+    # relative tolerance (1e-5 * 1e9 = 1e4) would call the pair identical.
+    real = np.array([10**9, 7])
+    moved = np.array([10**9 + 1, 7])
+    assert np.allclose(real, moved)  # the tolerant comparison misses it
+    assert assert_ablation_changed_input(real, moved) is None
+    # Positive control: the refusal still fires on this path.
+    assert _refusal(real, real.copy()) == "ablation: " + _INERT
