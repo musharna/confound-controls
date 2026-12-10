@@ -160,3 +160,17 @@ def test_a_logit_exactly_at_the_limit_is_accepted_and_one_ulp_past_it_is_refused
     monkeypatch.setattr(matching, "_LOGIT_LIMIT", np.nextafter(0.0, -1.0))
     with pytest.raises(ValueError, match=_whole(NO_PROPENSITY_SCORE)):
         propensity_logit(same, same)
+
+
+@pytest.mark.parametrize("name", ["pos_vecs", "neg_vecs"])
+def test_complex_input_is_refused_not_cast_to_its_real_part(name):
+    # Regression (#16): np.asarray(..., dtype=float) kept only the real part of
+    # complex input, with nothing but a numpy ComplexWarning. Confounds whose
+    # imaginary part alone separated the classes got the moderate fit of their
+    # real part, where the same numbers as two real columns are refused.
+    args = {"pos_vecs": BIN_POS, "neg_vecs": BIN_NEG}
+    _assert_binary_fit(*propensity_logit(**args))  # positive control: the real values
+    args[name] = args[name] + 1j
+    message = f"{name} is complex; casting it to float would drop the imaginary part"
+    with pytest.raises(ValueError, match=_whole(message)):
+        propensity_logit(**args)

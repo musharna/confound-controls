@@ -113,8 +113,17 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     Raises if the confounds separate the classes perfectly. No propensity score
     exists then -- the likelihood has no maximum -- and no negative resembles
     any positive, which is an answer about the data and not something to match
-    through.
+    through. Complex input is refused too, rather than fitted on its real part.
     """
+    # The float cast below keeps only the real part of complex input, and numpy
+    # merely warns, so the model was fitted to numbers the caller never passed:
+    # an imaginary part that separated the classes went unseen. Refuse it here,
+    # before the cast, by name, as incremental_validity does.
+    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
+        if np.iscomplexobj(values):
+            raise ValueError(
+                f"{name} is complex; casting it to float would drop the imaginary part"
+            )
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
     x = np.vstack([pos_vecs, neg_vecs])
