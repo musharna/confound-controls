@@ -1,0 +1,219 @@
+"""propensity_logit against answers known exactly, not to within a tolerance.
+
+24 of its mutants survived the nightly run (#16). The MatchIt comparison in
+test_balance.py allows 1e-6, and on that data an uncentred or mis-scaled
+design matrix changes only rounding. No test passed a constant column, an
+object array, an empty group or a singular Hessian, and refusals were matched
+on a substring. So these tests use inputs whose answer is known in closed
+form, or transforms that are exact in floating point; they compare bit for
+bit where the arithmetic allows, and match each refusal's whole message.
+"""
+
+import re
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from confound_controls import matching, propensity_logit
+
+NEEDS_BOTH = "a propensity model needs both positives and negatives"
+NO_PROPENSITY_SCORE = (
+    "the propensity model did not converge: the confounds separate positives "
+    "from negatives (almost) perfectly, or are collinear. With no overlap "
+    "there is no negative that resembles a positive on these confounds, so "
+    "matching cannot control for them."
+)
+
+
+def _whole(message):
+    return "^" + re.escape(message) + "$"
+
+
+# One binary confound. Positives are 3:1 at x=1 and 1:3 at x=0, negatives the
+# reverse. Two levels and two parameters make the fit saturated, so each
+# sample's logit is its level's log-odds: +log 3 at x=1, -log 3 at x=0.
+BIN_POS = np.array([[1.0], [1.0], [1.0], [0.0]])
+BIN_NEG = np.array([[1.0], [0.0], [0.0], [0.0]])
+LOG3 = float(np.log(3.0))
+
+
+def _assert_binary_fit(pos_logit, neg_logit):
+    assert pos_logit == pytest.approx([LOG3, LOG3, LOG3, -LOG3], rel=0, abs=1e-12)
+    assert neg_logit == pytest.approx([LOG3, -LOG3, -LOG3, -LOG3], rel=0, abs=1e-12)
+
+
+def _assert_identical(got, want):
+    np.testing.assert_array_equal(got[0], want[0], strict=True)
+    np.testing.assert_array_equal(got[1], want[1], strict=True)
+
+
+def _dyadic_groups():
+    """64 positives and 192 negatives on two overlapping confounds.
+
+    Every value sits on a 2**-10 grid below 8 in magnitude, and n = 256 is a
+    power of two. So every sum, mean and centred value the fit computes is
+    exact, and stays exact after scaling by a power of two or shifting by
+    2**30: the standardised design matrix is then the same bits, and so is
+    every logit computed from it.
+    """
+    rs = np.random.RandomState(0)  # a frozen stream; any draw keeps the property
+    pos = np.round(rs.normal(0.5, 1.0, (64, 2)) * 1024) / 1024
+    neg = np.round(rs.normal(0.0, 1.0, (192, 2)) * 1024) / 1024
+    assert np.abs(np.r_[pos, neg]).max() < 8
+    return pos, neg
+
+
+def test_a_binary_confound_gets_the_log_odds_of_each_level():
+    pos_logit, neg_logit = propensity_logit(BIN_POS, BIN_NEG)
+    assert (pos_logit.dtype, neg_logit.dtype) == (np.float64, np.float64)
+    _assert_binary_fit(pos_logit, neg_logit)
+
+
+@pytest.mark.parametrize(
+    "scale, shift",
+    [(2.0**-20, 0.0), (2.0**20, 0.0), (1.0, 2.0**30), (1.0, -(2.0**30))],
+    ids=["micro-units", "mega-units", "far-origin", "far-negative-origin"],
+)
+def test_the_logit_does_not_depend_on_the_units_or_origin_of_the_confounds(scale, shift):
+    # The design is standardised, so rescaling or shifting a confound cannot
+    # change a fitted logit. Here the transform is exact, so neither can its
+    # rounding: equal bits. A design that skipped centring (`x + mu`) is all
+    # but collinear with the intercept at a distant origin. One that multiplied
+    # by the spread (`* sd`) puts each coefficient in units of 1/sd**2, so in
+    # micro-units Newton's step never gets below its 1e-10 tolerance.
+    pos, neg = _dyadic_groups()
+    want = propensity_logit(pos, neg)
+    assert want[0].mean() > want[1].mean()  # a real fit, not a constant
+    _assert_identical(propensity_logit(pos * scale + shift, neg * scale + shift), want)
+
+
+def test_a_constant_confound_is_dropped_not_divided_by_its_zero_spread():
+    # It carries no information and is collinear with the intercept. Kept, it
+    # standardises to 0/0 = nan, and the fit refuses data it should accept.
+    pos, neg = _dyadic_groups()
+    want = propensity_logit(pos, neg)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # 0/0 warns before it makes a nan
+        got = propensity_logit(np.insert(pos, 1, 7.0, axis=1), np.insert(neg, 1, 7.0, axis=1))
+    _assert_identical(got, want)
+
+
+def test_a_frame_with_a_boolean_column_gives_the_float64_logits():
+    # pandas has no common numeric dtype for a bool and a float column, so the
+    # frame converts to an OBJECT array. Only the float cast makes numbers of
+    # it: uncast, numpy cannot take the square root of an object array, and a
+    # cast dropped on either side leaves the stacked matrix object.
+    pos, neg = _dyadic_groups()
+
+    def frame(a):
+        return pd.DataFrame({"flag": a[:, 0] > 0, "x": a[:, 1]})
+
+    assert np.asarray(frame(pos)).dtype == object  # the input the cast exists for
+    want = propensity_logit(frame(pos).to_numpy(dtype=float), frame(neg).to_numpy(dtype=float))
+    _assert_identical(propensity_logit(frame(pos), frame(neg)), want)
+
+
+@pytest.mark.parametrize("empty", ["positives", "negatives", "both"])
+def test_an_empty_group_is_refused_with_the_whole_message(empty):
+    _assert_binary_fit(*propensity_logit(BIN_POS, BIN_NEG))  # positive control
+    none = np.empty((0, 1))
+    pos = none if empty in ("positives", "both") else BIN_POS
+    neg = none if empty in ("negatives", "both") else BIN_NEG
+    # One empty group is the case that matters: a one-class fit never
+    # converges either, so it would still raise, with the wrong reason.
+    with pytest.raises(ValueError, match=_whole(NEEDS_BOTH)):
+        propensity_logit(pos, neg)
+
+
+# The binary data above, each with one defect that leaves no propensity score.
+NO_SCORE = {
+    # Every positive above every negative: the likelihood has no maximum.
+    "separated": (np.ones((4, 1)), np.zeros((4, 1))),
+    # The confound twice: the Hessian is singular and np.linalg.solve raises
+    # LinAlgError (exactly: x is 0/1, so every sum in it is exact).
+    "collinear": (np.hstack([BIN_POS, BIN_POS]), np.hstack([BIN_NEG, BIN_NEG])),
+    # One positive far beyond every negative: the maximum exists, but its
+    # fitted logit is past _LOGIT_LIMIT, which is refused as separation.
+    "past-the-limit": (np.vstack([BIN_POS, [[64.0]]]), BIN_NEG),
+}
+
+
+@pytest.mark.parametrize("case", list(NO_SCORE))
+def test_no_propensity_score_is_refused_with_the_whole_message(case):
+    _assert_binary_fit(*propensity_logit(BIN_POS, BIN_NEG))  # the data without the defect
+    pos, neg = NO_SCORE[case]
+    with pytest.raises(ValueError, match=_whole(NO_PROPENSITY_SCORE)):
+        propensity_logit(pos, neg)
+
+
+def test_a_logit_exactly_at_the_limit_is_accepted_and_one_ulp_past_it_is_refused(monkeypatch):
+    # No fit lands on a logit of exactly 30.0, so move the limit to where one
+    # does. With identical groups the first Newton step is exactly zero (x is
+    # 0/1, so every sum is exact), so every logit is exactly 0.0, the start.
+    same = np.array([[0.0], [1.0]])
+    zeros = (np.zeros(2), np.zeros(2))
+    _assert_identical(propensity_logit(same, same), zeros)
+    monkeypatch.setattr(matching, "_LOGIT_LIMIT", 0.0)
+    _assert_identical(propensity_logit(same, same), zeros)
+    monkeypatch.setattr(matching, "_LOGIT_LIMIT", np.nextafter(0.0, -1.0))
+    with pytest.raises(ValueError, match=_whole(NO_PROPENSITY_SCORE)):
+        propensity_logit(same, same)
+
+
+@pytest.mark.parametrize("name", ["pos_vecs", "neg_vecs"])
+def test_complex_input_is_refused_not_cast_to_its_real_part(name):
+    # Regression (#16): np.asarray(..., dtype=float) kept only the real part of
+    # complex input, with nothing but a numpy ComplexWarning. Confounds whose
+    # imaginary part alone separated the classes got the moderate fit of their
+    # real part, where the same numbers as two real columns are refused.
+    args = {"pos_vecs": BIN_POS, "neg_vecs": BIN_NEG}
+    _assert_binary_fit(*propensity_logit(**args))  # positive control: the real values
+    args[name] = args[name] + 1j
+    message = f"{name} is complex; casting it to float would drop the imaginary part"
+    with pytest.raises(ValueError, match=_whole(message)):
+        propensity_logit(**args)
+
+
+def _object_array(rows, cell):
+    """rows as an OBJECT array of cell(value): numpy keeps each cell as given."""
+    out = np.empty(rows.shape, dtype=object)
+    for index, value in np.ndenumerate(rows):
+        out[index] = cell(value)
+    return out
+
+
+def _frame_with_a_bool_column(rows, cell):
+    """A constant bool column beside an object column of cell(value)."""
+    column = pd.Series([cell(value) for value in rows[:, 0]], dtype=object)
+    return pd.DataFrame({"flag": np.ones(len(rows), dtype=bool), "x": column})
+
+
+# Inputs whose dtype is object, so it says nothing about the cells: each with
+# the cell type it holds for real values and for complex ones.
+OBJECT_HOLDERS = {
+    "numpy-scalars": (_object_array, np.float64, np.complex128),
+    "python-numbers": (_object_array, float, complex),
+    "0-d-arrays": (_object_array, np.array, np.array),
+    "frame-with-a-bool-column": (_frame_with_a_bool_column, np.float64, np.complex128),
+}
+
+
+@pytest.mark.parametrize("name", ["pos_vecs", "neg_vecs"])
+@pytest.mark.parametrize("holder", list(OBJECT_HOLDERS))
+def test_complex_cells_of_an_object_array_are_refused_too(holder, name):
+    # Regression (review of #31): the check above asked np.iscomplexobj, which
+    # reads only the dtype. Numpy's complex scalars and 0-d arrays in an object
+    # array went on to the cast and were truncated with only a ComplexWarning,
+    # as before the fix; Python's complex leaked the cast's bare TypeError.
+    build, real_cell, complex_cell = OBJECT_HOLDERS[holder]
+    rows = {"pos_vecs": BIN_POS, "neg_vecs": BIN_NEG}
+    args = {key: build(value, real_cell) for key, value in rows.items()}
+    assert np.asarray(args[name]).dtype == object  # the input this test is about
+    _assert_binary_fit(*propensity_logit(**args))  # positive control: real cells
+    args[name] = build(rows[name] + 1j, complex_cell)
+    assert np.asarray(args[name]).dtype == object  # the dtype still shows nothing
+    message = f"{name} is complex; casting it to float would drop the imaginary part"
+    with pytest.raises(ValueError, match=_whole(message)):
+        propensity_logit(**args)

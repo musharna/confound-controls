@@ -115,6 +115,39 @@ def test_exhausting_every_attempt_returns_the_input_flagged_unchanged():
     assert dinucleotide_shuffle(seq, seed=1, attempts=51) == ShuffleResult(seq, False, 51)
 
 
+# Regression (#16): two surviving mutants -- the count re-check's `and` made
+# `or`, and the post-walk reseed made `rng = None` -- could only be told from the
+# original on a non-str seq, and there the original was wrong. The walk is
+# joined into a str and its dinucleotide counts compared with the input's, so a
+# tuple never matched its own counts: every attempt was discarded and it came
+# back ShuffleResult(seq, False, 50) on every seed, which require_changed()
+# blames on the sequence. A list, array or bytes raised an unrelated TypeError
+# mid-shuffle, or came back unchanged when every draw was rejected; a non-str
+# shorter than 3 came back with attempts=0.
+_SEQ_SEED0 = ShuffleResult("ATAACACGGTTTTGTGTACAGCGCGCACG", True, 1)
+
+
+@pytest.mark.parametrize(
+    ("seq", "type_name", "as_str", "expected"),
+    [
+        (tuple(SEQ), "tuple", SEQ, _SEQ_SEED0),
+        (list(SEQ), "list", SEQ, _SEQ_SEED0),
+        (np.array(list(SEQ)), "ndarray", SEQ, _SEQ_SEED0),
+        (SEQ.encode(), "bytes", SEQ, _SEQ_SEED0),
+        (tuple("AC"), "tuple", "AC", ShuffleResult("AC", False, 0)),
+    ],
+    ids=["tuple", "list", "ndarray", "bytes", "short-tuple"],
+)
+def test_a_non_str_sequence_is_refused_not_reported_unshuffleable(seq, type_name, as_str, expected):
+    msg = rf"^seq must be a str, got {type_name}; the shuffle is assembled and returned as a str$"
+    with pytest.raises(TypeError, match=msg):
+        dinucleotide_shuffle(seq, seed=0)
+    # Positive control: the same bases as a str -- or a str subclass -- shuffle
+    # (or, below length 3, come back unattempted) exactly as before.
+    assert dinucleotide_shuffle(as_str, seed=0) == expected
+    assert dinucleotide_shuffle(np.str_(as_str), seed=0) == expected
+
+
 def test_knockout_leaves_the_flanks_byte_identical():
     res = knockout_span(SEQ, 8, 20, seed=0)
     assert res.changed

@@ -1,9 +1,13 @@
 """Paired-delta tests against data with a known answer."""
 
 import dataclasses
+import warnings
 
 import numpy as np
 import pytest
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
 
 from confound_controls import (
     ADDS,
@@ -390,3 +394,74 @@ def test_complex_input_is_refused_not_cast_to_its_real_part(position):
     msg = rf"^{name} is complex; casting it to float would drop the imaginary part$"
     with pytest.raises(ValueError, match=msg):
         incremental_validity(*data, n=50)
+
+
+# --- Exact pins for _fit_predict (#16: 7 surviving mutants) ----------------
+#
+# _fit_predict standardises the training confounds, fits a class-balanced
+# logistic regression (lbfgs, at most 2000 iterations) and returns P(y=1) for
+# each test row. The suite above fits it 40 times: no fit needs more than 9
+# lbfgs iterations, every training set but one has exactly as many positives
+# as negatives -- where balanced weights are all 1 -- and the exception only
+# checks verdicts. The exact pins above compare _fit_predict with itself. So
+# class_weight, max_iter and the seed could each be dropped with no test
+# failing. Each test below uses an input on which one of them shows.
+
+
+def test_fit_predict_weights_both_classes_equally():
+    # A confound that is constant in the training rows carries no
+    # information: its coefficient stays 0 and only the intercept is fitted.
+    # Balanced weights give each class half the total weight, which puts that
+    # intercept at exactly 0, lbfgs's starting point, so every test row -- at
+    # the training value or far from it -- gets exactly 0.5. Unweighted, the
+    # fit would return the share of positives, to lbfgs's tolerance: about
+    # 0.25 for 2:6 and 0.75 for 6:2.
+    X_test = np.array([[-50.0], [0.0], [3.0], [1e6]])
+    for n_pos, n_neg in ((2, 6), (6, 2)):
+        y = np.r_[np.ones(n_pos, int), np.zeros(n_neg, int)]
+        p = _fit_predict(np.full((n_pos + n_neg, 1), 3.0), y, X_test)
+        assert p.tolist() == [0.5, 0.5, 0.5, 0.5]
+
+
+def test_fit_predict_passes_its_seed_to_logistic_regression():
+    # lbfgs draws no random numbers, so every valid seed gives the same
+    # predictions bit for bit, and which seed is the default cannot be
+    # observed. The seed still reaches LogisticRegression, whose parameter
+    # check refuses an invalid one instead of letting it be ignored.
+    rng = np.random.RandomState(0)
+    y = np.r_[np.ones(30, int), np.zeros(60, int)]
+    X_train = np.column_stack([y + rng.normal(0, 1, 90), rng.normal(0, 1, 90)])
+    X_test = rng.normal(0, 1, (10, 2))
+
+    # Positive control: valid seeds are accepted, and agree exactly.
+    p = _fit_predict(X_train, y, X_test)
+    for seed in (0, 7, 2**32 - 1):
+        assert np.array_equal(_fit_predict(X_train, y, X_test, seed=seed), p)
+
+    msg = r"^The 'random_state' parameter of LogisticRegression must be .*\. Got -1 instead\.$"
+    with pytest.raises(ValueError, match=msg):
+        _fit_predict(X_train, y, X_test, seed=-1)
+
+
+def test_fit_predict_runs_lbfgs_to_convergence_past_the_default_100_iterations():
+    # 200 columns, each the one before plus one more random step, and a label
+    # along the walk's roughest (alternating-sign) direction. Even
+    # standardised, the columns are so collinear that lbfgs needs about 200
+    # iterations (214 on each locked CI stack): more than scikit-learn's
+    # default max_iter=100, which stops short with a ConvergenceWarning.
+    rng = np.random.RandomState(0)
+    steps = rng.normal(0, 1, (1000, 200))
+    X = np.cumsum(steps, axis=1)
+    z = steps @ np.tile([-1.0, 1.0], 100)
+    y = (rng.rand(1000) < 1 / (1 + np.exp(-8 * z / z.std()))).astype(int)
+
+    # The same model with no iteration cap: where lbfgs stops on its own.
+    scaler = StandardScaler().fit(X)
+    uncapped = LogisticRegression(class_weight="balanced", max_iter=10**6)
+    uncapped.fit(scaler.transform(X), y)
+    assert 100 < uncapped.n_iter_[0] <= 2000, "fixture must need 101 to 2000 lbfgs iterations"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConvergenceWarning)
+        p = _fit_predict(X, y, X)
+    assert np.array_equal(p, uncapped.predict_proba(scaler.transform(X))[:, 1])
