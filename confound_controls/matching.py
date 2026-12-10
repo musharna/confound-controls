@@ -179,6 +179,15 @@ def match_negatives(
         MatchResult -- inspect `.complete` before trusting a downstream metric,
         or call `.require_complete()` to make an incomplete match an error.
     """
+    # The float casts below keep only the real part of complex input, and numpy
+    # merely warns, so the match was made on numbers the caller never passed.
+    # Refuse it here, before the cast, by name, as incremental_validity does.
+    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
+        if np.iscomplexobj(values):
+            raise ValueError(
+                f"{name} is complex; casting it to float would drop the imaginary part"
+            )
+
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
     neg_ids = list(neg_ids)

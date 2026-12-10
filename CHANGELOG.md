@@ -36,6 +36,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   raises a `ValueError` naming the argument, before the cast. **Behaviour
   change** for complex input only: a call that used to return a result (with
   a `ComplexWarning`) now raises. Real-valued input of any dtype is unaffected.
+- `match_negatives` (and so `evaluate_confound` and `run_battery`) accepted
+  complex confounds and matched on their real part only (#16). Its
+  `np.asarray(..., dtype=float)` casts drop the imaginary part with nothing
+  but a numpy `ComplexWarning`, so the pairs and distances, and any verdict
+  built on them, came from numbers the caller never passed, by either method.
+  It now raises a `ValueError` naming the argument (`pos_vecs` or
+  `neg_vecs`), before the cast, as `incremental_validity` does. **Behaviour
+  change** for complex input only: a call that used to return a match (with a
+  `ComplexWarning`) now raises. So does a complex array whose imaginary parts
+  are all 0, and a nested list of Python complex numbers, which used to raise
+  numpy's `TypeError`. Real-valued input of any dtype is unaffected.
 
 ## [0.4.0] - 2026-09-18
 

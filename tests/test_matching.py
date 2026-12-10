@@ -164,6 +164,23 @@ def test_a_frame_mixing_bool_and_float_columns_is_matched_as_numbers():
     assert res == match_negatives(pos.astype(float), list("wxyz"), neg.astype(float))
 
 
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+@pytest.mark.parametrize("which", ["pos_vecs", "neg_vecs"])
+def test_complex_input_is_refused_not_cast_to_its_real_part(which, method):
+    # Regression (#16): the float cast kept only the real part of complex input,
+    # and numpy merely warns (ComplexWarning), so the pairs and distances came
+    # from numbers the caller never passed, by either method. It is refused by
+    # name, before the cast, as incremental_validity refuses it.
+    arrays = {"pos_vecs": np.array([[2.0], [3.0]]), "neg_vecs": np.arange(4.0).reshape(-1, 1)}
+    # Positive control: the same values, real, are matched.
+    ok = match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
+    assert ok == MatchResult(["c", "d"], [], 2, 4, [0, 1], [0.0, 0.0])
+    arrays[which] = arrays[which] + 3j
+    msg = rf"^{which} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
+
+
 def test_each_confound_is_centred_and_scaled_on_its_own_column():
     # Two confounds on wildly different scales: when a sample was collected, in
     # epoch nanoseconds (~2**60), and its GC fraction. Each column is built so its
