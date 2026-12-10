@@ -113,14 +113,21 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     Raises if the confounds separate the classes perfectly. No propensity score
     exists then -- the likelihood has no maximum -- and no negative resembles
     any positive, which is an answer about the data and not something to match
-    through. Complex input is refused too, rather than fitted on its real part.
+    through. Complex input -- a complex array, or complex values in an object
+    array -- is refused too, rather than fitted on its real part.
     """
     # The float cast below keeps only the real part of complex input, and numpy
     # merely warns, so the model was fitted to numbers the caller never passed:
     # an imaginary part that separated the classes went unseen. Refuse it here,
-    # before the cast, by name, as incremental_validity does.
+    # before the cast, by name, in incremental_validity's words. The dtype is
+    # not enough: an object array (a DataFrame with a bool column and an object
+    # one, say) can hold numpy complex scalars, which the cast truncates just
+    # the same, so each cell of an object array is looked at.
     for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
-        if np.iscomplexobj(values):
+        cells = np.asarray(values)
+        if np.iscomplexobj(cells) or (
+            cells.dtype == object and any(map(np.iscomplexobj, cells.flat))
+        ):
             raise ValueError(
                 f"{name} is complex; casting it to float would drop the imaginary part"
             )

@@ -174,3 +174,46 @@ def test_complex_input_is_refused_not_cast_to_its_real_part(name):
     message = f"{name} is complex; casting it to float would drop the imaginary part"
     with pytest.raises(ValueError, match=_whole(message)):
         propensity_logit(**args)
+
+
+def _object_array(rows, cell):
+    """rows as an OBJECT array of cell(value): numpy keeps each cell as given."""
+    out = np.empty(rows.shape, dtype=object)
+    for index, value in np.ndenumerate(rows):
+        out[index] = cell(value)
+    return out
+
+
+def _frame_with_a_bool_column(rows, cell):
+    """A constant bool column beside an object column of cell(value)."""
+    column = pd.Series([cell(value) for value in rows[:, 0]], dtype=object)
+    return pd.DataFrame({"flag": np.ones(len(rows), dtype=bool), "x": column})
+
+
+# Inputs whose dtype is object, so it says nothing about the cells: each with
+# the cell type it holds for real values and for complex ones.
+OBJECT_HOLDERS = {
+    "numpy-scalars": (_object_array, np.float64, np.complex128),
+    "python-numbers": (_object_array, float, complex),
+    "0-d-arrays": (_object_array, np.array, np.array),
+    "frame-with-a-bool-column": (_frame_with_a_bool_column, np.float64, np.complex128),
+}
+
+
+@pytest.mark.parametrize("name", ["pos_vecs", "neg_vecs"])
+@pytest.mark.parametrize("holder", list(OBJECT_HOLDERS))
+def test_complex_cells_of_an_object_array_are_refused_too(holder, name):
+    # Regression (review of #31): the check above asked np.iscomplexobj, which
+    # reads only the dtype. Numpy's complex scalars and 0-d arrays in an object
+    # array went on to the cast and were truncated with only a ComplexWarning,
+    # as before the fix; Python's complex leaked the cast's bare TypeError.
+    build, real_cell, complex_cell = OBJECT_HOLDERS[holder]
+    rows = {"pos_vecs": BIN_POS, "neg_vecs": BIN_NEG}
+    args = {key: build(value, real_cell) for key, value in rows.items()}
+    assert np.asarray(args[name]).dtype == object  # the input this test is about
+    _assert_binary_fit(*propensity_logit(**args))  # positive control: real cells
+    args[name] = build(rows[name] + 1j, complex_cell)
+    assert np.asarray(args[name]).dtype == object  # the dtype still shows nothing
+    message = f"{name} is complex; casting it to float would drop the imaginary part"
+    with pytest.raises(ValueError, match=_whole(message)):
+        propensity_logit(**args)
