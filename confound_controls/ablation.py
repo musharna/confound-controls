@@ -56,6 +56,20 @@ class AblationResult:
         return self.ablated_lo <= 0.5 <= self.ablated_hi
 
 
+def _missing(a: np.ndarray) -> np.ndarray:
+    """Where `a` holds a missing value: NaT, or a NaN inside an object array.
+
+    A missing value is unequal to everything, itself included, so `a != a`
+    finds it. Structured dtypes are left out on purpose: numpy compares a whole
+    record, so one NaN field would mark the record missing even where its other
+    fields changed. A float or complex NaN never gets here;
+    allclose(equal_nan=True) matches those.
+    """
+    if a.dtype.kind in {"m", "M", "O"}:
+        return a != a  # noqa: PLR0124 - only a missing value is unequal to itself
+    return np.zeros(a.shape, dtype=bool)
+
+
 def assert_ablation_changed_input(real, ablated, *, name: str = "ablation") -> None:
     """Refuse an ablation that did not alter its input.
 
@@ -76,7 +90,11 @@ def assert_ablation_changed_input(real, ablated, *, name: str = "ablation") -> N
         # containing NaN slipped past the guard built to catch identical input.
         identical = np.allclose(real, ablated, equal_nan=True)
     else:
-        identical = np.array_equal(real, ablated)
+        # The same hole on the exact path: NaT, and a NaN held in an object
+        # array (how pandas stores a missing value in an object column), are
+        # unequal to themselves too, so identical inputs holding one compared
+        # as changed. A position missing on both sides now counts as equal.
+        identical = np.all((real == ablated) | (_missing(real) & _missing(ablated)))
     if identical:
         raise ValueError(
             f"{name}: the ablated input is identical to the real input, so the "

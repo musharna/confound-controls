@@ -361,3 +361,48 @@ def test_integers_on_both_sides_compare_exactly():
     assert assert_ablation_changed_input(real, moved) is None
     # Positive control: the refusal still fires on this path.
     assert _refusal(real, real.copy()) == "ablation: " + _INERT
+
+
+# --- A missing value on the exact path (#16). The float path has matched NaN to
+# NaN since 1551a09 (`equal_nan=True`). The exact path, which takes every other
+# dtype, compared with `==`, and NaT and a NaN held in an object array are
+# unequal to themselves too: two identical inputs holding one passed the guard.
+
+_DAYS, _SECONDS = "datetime64[D]", "timedelta64[s]"
+_HOLDING_A_MISSING_VALUE = {
+    # real; the same values, rebuilt; one present value changed; the gap filled
+    "datetime-NaT": (
+        np.array(["2020-01-01", "NaT", "2020-01-03"], dtype=_DAYS),
+        np.array(["2020-01-01", "NaT", "2020-01-03"], dtype=_DAYS),
+        np.array(["2020-01-01", "NaT", "2020-01-04"], dtype=_DAYS),
+        np.array(["2020-01-01", "2020-01-02", "2020-01-03"], dtype=_DAYS),
+    ),
+    "timedelta-NaT": (
+        np.array([1, "NaT", 3], dtype=_SECONDS),
+        np.array([1, "NaT", 3], dtype=_SECONDS),
+        np.array([1, "NaT", 4], dtype=_SECONDS),
+        np.array([1, 2, 3], dtype=_SECONDS),
+    ),
+    # Sequences with a gap, as pandas stores one in an object column. The
+    # rebuilt copy holds a different NaN object, so identity cannot match them.
+    "object-NaN": (
+        np.array(["ACGT", np.nan, "TTGA"], dtype=object),
+        np.array(["ACGT", float("nan"), "TTGA"], dtype=object),
+        np.array(["ACGT", np.nan, "GGCC"], dtype=object),
+        np.array(["ACGT", "CCAA", "TTGA"], dtype=object),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_HOLDING_A_MISSING_VALUE))
+def test_identical_inputs_holding_a_missing_value_are_refused(case):
+    real, same, changed, filled = _HOLDING_A_MISSING_VALUE[case]
+    # Positive controls on the same path: changing a present value, filling
+    # the gap, and dropping a value to missing are all changes...
+    assert assert_ablation_changed_input(real, changed) is None
+    assert assert_ablation_changed_input(real, filled) is None
+    assert assert_ablation_changed_input(filled, real) is None
+    # ...and identical input with no missing value is refused.
+    assert _refusal(filled, filled.copy()) == "ablation: " + _INERT
+    # Regression: identical input WITH a missing value passed the guard.
+    assert _refusal(real, same) == "ablation: " + _INERT
