@@ -36,6 +36,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   raises a `ValueError` naming the argument, before the cast. **Behaviour
   change** for complex input only: a call that used to return a result (with
   a `ComplexWarning`) now raises. Real-valued input of any dtype is unaffected.
+- `dinucleotide_shuffle` accepted any sequence type, though it only works on a
+  `str` (#16). It joins its walk into a `str` and compares dinucleotide counts
+  with the input's, so a tuple of bases never matched its own counts: every
+  attempt was discarded and it came back unchanged (`changed=False`,
+  `attempts=50`) on every seed, which `require_changed()` blamed on the
+  sequence, and `knockout_span` on a tuple was always inert. A list, numpy
+  array or bytes raised an unrelated `TypeError` mid-shuffle, or came back
+  unchanged when every draw was rejected. It now raises `TypeError` naming the
+  type before anything else. **Behaviour change** for non-`str` input only:
+  every call now raises this `TypeError`, including those that used to return
+  an unchanged result (always for a tuple or any non-`str` shorter than 3, and
+  for a list, array or bytes whenever every draw was rejected). `str` input,
+  subclasses such as `numpy.str_` included, is unaffected: every seeded
+  shuffle is identical.
+- `assert_ablation_changed_input` let two identical inputs through when they
+  held a missing value outside a float or complex array (#16): NaT in a
+  datetime or timedelta array, or a NaN in an object array, which is how
+  pandas stores a missing value in an object column. The float path already
+  matched NaN to NaN; the path for every other dtype compared with `==`, and
+  a missing value is unequal to itself, so the inert ablation the guard
+  exists to refuse read as a change. A position missing on both sides now
+  counts as equal there too. **Behaviour change** for such input
+  only: a call that used to return now raises `ValueError`. Input with no
+  missing value, and float or complex input, are unaffected. Structured
+  dtypes and numpy's `StringDType` keep the old comparison.
 - `propensity_logit` accepted complex confounds and fitted only their real
   part (#16). Its `np.asarray(..., dtype=float)` cast drops the imaginary
   part with nothing but a numpy `ComplexWarning`, whether the array is complex
