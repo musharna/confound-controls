@@ -50,6 +50,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   for a list, array or bytes whenever every draw was rejected). `str` input,
   subclasses such as `numpy.str_` included, is unaffected: every seeded
   shuffle is identical.
+- `assert_ablation_changed_input` let two identical inputs through when they
+  held a missing value outside a float or complex array (#16): NaT in a
+  datetime or timedelta array, or a NaN in an object array, which is how
+  pandas stores a missing value in an object column. The float path already
+  matched NaN to NaN; the path for every other dtype compared with `==`, and
+  a missing value is unequal to itself, so the inert ablation the guard
+  exists to refuse read as a change. A position missing on both sides now
+  counts as equal there too. **Behaviour change** for such input
+  only: a call that used to return now raises `ValueError`. Input with no
+  missing value, and float or complex input, are unaffected. Structured
+  dtypes and numpy's `StringDType` keep the old comparison.
 
 ## [0.4.0] - 2026-09-18
 
