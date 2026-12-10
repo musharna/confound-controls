@@ -1,7 +1,33 @@
 import numpy as np
+import pandas as pd
 import pytest
+from scipy.spatial import cKDTree
 
-from confound_controls import match_negatives
+from confound_controls import MatchResult, match_negatives, matching
+
+# Far above what any test in this file needs (the busiest makes 39 queries).
+_MAX_QUERIES = 1000
+
+
+@pytest.fixture(autouse=True)
+def tree_queries(monkeypatch):
+    """The `k` of every neighbour query match_negatives makes, in order.
+
+    It also stops a search that never ends: four #16 mutants (166, 167, 169 and
+    171) looped forever once the pool ran out. Under them a test here now fails
+    after `_MAX_QUERIES` queries instead of hanging the suite.
+    """
+    ks = []
+
+    class RecordingTree(cKDTree):
+        def query(self, x, k=1, **kwargs):
+            ks.append(k)
+            if len(ks) > _MAX_QUERIES:
+                raise AssertionError(f"the neighbour search did not stop: {len(ks)} queries")
+            return super().query(x, k=k, **kwargs)
+
+    monkeypatch.setattr(matching, "cKDTree", RecordingTree)
+    return ks
 
 
 def test_one_to_one_match_when_the_pool_is_large_enough():
@@ -37,11 +63,24 @@ def test_require_complete_returns_self_when_complete():
     assert res.complete and res.n_matched == 2
 
 
-def test_an_empty_negative_pool_matches_nothing_and_says_so():
-    res = match_negatives(np.zeros((3, 1)), [], np.zeros((0, 1)))
+@pytest.mark.parametrize("caliper", [None, 0.2])
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+def test_an_empty_negative_pool_matches_nothing_and_says_so(method, caliper):
+    # Pinned whole: the counts are what a caller divides by, and #16 mutants that
+    # set n_positives or n_pool to None, 0 or 1 here survived.
+    res = match_negatives(np.zeros((3, 1)), [], np.zeros((0, 1)), method=method, caliper=caliper)
+    assert res == MatchResult([], [0, 1, 2], n_positives=3, n_pool=0)
     assert not res.complete
     assert res.n_matched == 0
-    assert res.unmatched_positions == [0, 1, 2]
+
+
+@pytest.mark.parametrize("caliper", [None, 0.2])
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+def test_no_positives_match_nothing_and_still_count_the_pool(method, caliper):
+    res = match_negatives(
+        np.zeros((0, 1)), list("abc"), np.zeros((3, 1)), method=method, caliper=caliper
+    )
+    assert res == MatchResult([], [], n_positives=0, n_pool=3)
 
 
 def test_a_constant_confound_does_not_produce_nan_distances():
@@ -64,7 +103,181 @@ def test_matching_picks_the_nearest_available_negative():
 
 
 def test_shape_mismatches_raise():
-    with pytest.raises(ValueError, match="confound count differs"):
-        match_negatives(np.zeros((2, 3)), ["a", "b"], np.zeros((2, 2)))
-    with pytest.raises(ValueError, match="neg_ids has 1 entries"):
-        match_negatives(np.zeros((2, 2)), ["a"], np.zeros((2, 2)))
+    # Full messages, on arrays whose row and column counts differ: #16 mutant 33
+    # reported neg_vecs.shape[1] as its row count and survived a square array.
+    with pytest.raises(
+        ValueError, match=r"^confound count differs: positives have 3, negatives have 2$"
+    ):
+        match_negatives(np.zeros((2, 3)), list("abcd"), np.zeros((4, 2)))
+    with pytest.raises(ValueError, match=r"^neg_ids has 2 entries but neg_vecs has 4 rows$"):
+        match_negatives(np.zeros((2, 3)), ["a", "b"], np.zeros((4, 3)))
+    # Control: the same arrays with consistent shapes are matched.
+    pos, neg = np.arange(6.0).reshape(2, 3), np.arange(12.0).reshape(4, 3)
+    assert match_negatives(pos, list("abcd"), neg) == MatchResult(
+        ["a", "b"], [], 2, 4, [0, 1], [0.0, 0.0]
+    )
+
+
+@pytest.mark.parametrize(
+    ("pos_shape", "neg_shape"),
+    [((3,), (4, 1)), ((3, 1), (4,)), ((3,), (4,)), ((3, 1, 1), (4, 1))],
+)
+def test_inputs_that_are_not_2d_are_refused_by_name(pos_shape, neg_shape):
+    # One 1-D side is the case #16 mutant 15 (`or` -> `and`) let through, to
+    # leak an IndexError from `.shape[1]`; the anchored, case-sensitive match
+    # is what mutants 20-23 changed (a None message, a padded one, "2-d", and
+    # the message in upper case).
+    pos, neg = np.arange(3.0), np.arange(4.0)
+    with pytest.raises(ValueError, match=r"^pos_vecs and neg_vecs must both be 2-D$"):
+        match_negatives(pos.reshape(pos_shape), list("abcd"), neg.reshape(neg_shape))
+    # Control: the same values as (n, 1) columns are matched.
+    res = match_negatives(pos.reshape(-1, 1), list("abcd"), neg.reshape(-1, 1))
+    assert res == MatchResult(["a", "b", "c"], [], 3, 4, [0, 1, 2], [0.0, 0.0, 0.0])
+
+
+def test_an_unknown_method_is_refused_by_name():
+    pos, neg = np.arange(3.0).reshape(-1, 1), np.arange(4.0).reshape(-1, 1)
+    with pytest.raises(
+        ValueError, match=r"^method must be one of \('nearest', 'propensity'\), got 'mahalanobis'$"
+    ):
+        match_negatives(pos, list("abcd"), neg, method="mahalanobis")
+    # Control: both named methods run, and here agree pair for pair.
+    for method in ("nearest", "propensity"):
+        assert match_negatives(pos, list("abcd"), neg, method=method) == MatchResult(
+            ["a", "b", "c"], [], 3, 4, [0, 1, 2], [0.0, 0.0, 0.0]
+        )
+
+
+def test_a_frame_mixing_bool_and_float_columns_is_matched_as_numbers():
+    # pandas turns a frame that mixes bool and float columns into an OBJECT
+    # array, and evaluate_confound passes exactly that (`df[columns].to_numpy()`).
+    # match_negatives' float cast is what makes it numbers: #16 mutants 5, 7, 10
+    # and 12 dropped the cast and survived because every other test passes floats.
+    pos = pd.DataFrame({"gc": [0.375, 0.625], "coding": [True, False]}).to_numpy()
+    neg = pd.DataFrame(
+        {"gc": [0.375, 0.625, 0.375, 0.625], "coding": [False, False, True, True]}
+    ).to_numpy()
+    assert (pos.dtype, neg.dtype) == (object, object)  # the input this test exists for
+    res = match_negatives(pos, list("wxyz"), neg)
+    # "y" and "w" differ only in the bool column, so it is used, as 1.0 / 0.0.
+    assert res == MatchResult(["y", "x"], [], 2, 4, [0, 1], [0.0, 0.0])
+    assert res == match_negatives(pos.astype(float), list("wxyz"), neg.astype(float))
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+@pytest.mark.parametrize("which", ["pos_vecs", "neg_vecs"])
+def test_complex_input_is_refused_not_cast_to_its_real_part(which, method):
+    # Regression (#16): the float cast kept only the real part of complex input,
+    # and numpy merely warns (ComplexWarning), so the pairs and distances came
+    # from numbers the caller never passed, by either method. It is refused by
+    # name, before the cast, as incremental_validity refuses it.
+    arrays = {"pos_vecs": np.array([[2.0], [3.0]]), "neg_vecs": np.arange(4.0).reshape(-1, 1)}
+    # Positive control: the same values, real, are matched.
+    ok = match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
+    assert ok == MatchResult(["c", "d"], [], 2, 4, [0, 1], [0.0, 0.0])
+    arrays[which] = arrays[which] + 3j
+    msg = rf"^{which} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
+
+
+@pytest.mark.parametrize(
+    "scale",
+    [
+        pytest.param([2.0**-30, 1.0], id="time/2**30"),
+        pytest.param([1.0, 16.0], id="gc*16"),
+        # Regression (#16): the SD squared each raw deviation. Time in units of
+        # 2**600 ns deviates by ~1e-172 and its squares underflowed to 0, so the
+        # column got sd == 0, was matched as if constant, and B came out at
+        # distance 0.0. GC times 2**600 deviates by ~1e179 and its squares
+        # overflowed, so sd == inf, the column dropped out, and A was picked.
+        pytest.param([2.0**-600, 1.0], id="time/2**600-underflow"),
+        pytest.param([1.0, 2.0**600], id="gc*2**600-overflow"),
+    ],
+)
+def test_each_confound_is_centred_and_scaled_on_its_own_column(scale):
+    # Two confounds on wildly different scales: when a sample was collected, in
+    # epoch nanoseconds (~2**60), and its GC fraction. Each column is built so its
+    # mean and SD are exact (2**60 and 2**30; 0.5 and 1/16), which makes every
+    # standardised value below exact: z = (time - 2**60) / 2**30, (gc - 0.5) * 16.
+    #   z (time, GC):  pos (1, 0) | A (1, -2)  B (0, 0)  C (0, 1)  D (0, 1)  E (-2, 0)
+    # On per-column z-scores B is nearest, at exactly 1.0. Centring on one grand
+    # mean (#16 mutant 107) rounds the GC column away next to 2**60, and one
+    # grand SD (mutant 109) lets the nanoseconds drown it; both pick A instead.
+    z = {"pos": (1, 0), "A": (1, -2), "B": (0, 0), "C": (0, 1), "D": (0, 1), "E": (-2, 0)}
+    rows = {k: [2.0**60 + zt * 2.0**30, 0.5 + zg / 16] for k, (zt, zg) in z.items()}
+    ids = list("ABCDE")
+    pos, neg = np.array([rows["pos"]]), np.array([rows[k] for k in ids])
+    res = match_negatives(pos, ids, neg)
+    assert res == MatchResult(["B"], [], 1, 5, [0], [1.0])
+    # The units of a confound do not matter: the same confounds in other units
+    # give the identical result (power-of-two scales, so every value stays exact).
+    assert match_negatives(pos * scale, ids, neg * scale) == res
+
+
+@pytest.mark.parametrize(
+    ("p", "n", "s"),
+    [
+        pytest.param(1.0, -1.0, 2.0**1023, id="deviation-2**1023"),
+        pytest.param(1.5, -0.25, 2.0**1023, id="value+mean-overflows"),
+        pytest.param(1.0, 0.0, 2.0**-1074, id="sd-below-the-smallest-float"),
+    ],
+)
+def test_a_confound_at_either_end_of_the_float_range_is_still_standardised(p, n, s):
+    # Regression (#16), out to the ends of the float range. One positive and one
+    # negative standardise to exactly +1 and -1 (two values a, b: mean (a+b)/2,
+    # SD |a-b|/2), so the pair is exactly 2.0 apart whatever power of two s
+    # scales it by. In the column's own units the first two SDs overflowed
+    # (sd == inf: 0.0 apart); the first also needs a scale that is not itself
+    # inf, and in the second value + mean overflows though the mean does not.
+    # The third SD, 2**-1075, is under the smallest float, so in the column's own
+    # units it is 0 however it is computed and the column was matched as constant.
+    expected = MatchResult(["n"], [], 1, 1, [0], [2.0])
+    # Positive control: the same pair unscaled.
+    assert match_negatives([[p]], ["n"], [[n]]) == expected
+    assert match_negatives([[p * s]], ["n"], [[n * s]]) == expected
+
+
+def test_a_pair_exactly_at_the_caliper_is_kept_and_one_ulp_outside_is_not():
+    # Six positives at 0 and negatives at -2 and +2: mean 0 and SD exactly 1, so
+    # every pair is exactly 2.0 apart. With the caliper at 2.0 the first positive
+    # takes one negative; the second finds that one used, at exactly the caliper,
+    # and must keep looking to find the other, also at exactly the caliper.
+    # #16 mutant 179 (`<=` -> `<`) rejects both pairs; mutant 165 (`>` -> `>=`)
+    # stops the second search at the used one. Which negative the first positive
+    # takes is scipy's tie order, so the ids are compared as a set.
+    pos, neg = np.zeros((6, 1)), np.array([[-2.0], [2.0]])
+    for caliper in (2.0, np.nextafter(2.0, 3.0), None):
+        res = match_negatives(pos, ["lo", "hi"], neg, caliper=caliper)
+        assert sorted(res.matched_ids) == ["hi", "lo"], caliper
+        assert (res.matched_positions, res.unmatched_positions) == ([0, 1], [2, 3, 4, 5])
+        assert res.distances == [2.0, 2.0]
+        assert (res.caliper, res.n_positives, res.n_pool) == (caliper, 6, 2)
+    narrower = np.nextafter(2.0, 1.0)
+    assert match_negatives(pos, ["lo", "hi"], neg, caliper=narrower) == MatchResult(
+        [], [0, 1, 2, 3, 4, 5], 6, 2, caliper=narrower
+    )
+
+
+def test_the_neighbour_search_starts_at_one_neighbour_and_stops_as_soon_as_it_can(
+    tree_queries,
+):
+    # The search's cost is part of its contract: one k=1 query when the nearest
+    # negative is free; then k doubles, capped at the pool; and a caliper ends
+    # the search once the furthest neighbour seen lies outside it, since no
+    # unseen one can lie inside. #16 mutants that started at k=2 (133) or never
+    # stopped at the caliper (160) returned the same pairs at a higher cost.
+    #
+    # Exhausted pool: positives 0..9, negatives 0..2. Positives 0-2 each take
+    # their own negative with one query; 3-9 each ask for 1, 2, then all 3.
+    res = match_negatives(
+        np.arange(10.0).reshape(-1, 1), list("abc"), np.arange(3.0).reshape(-1, 1)
+    )
+    assert res == MatchResult(list("abc"), [3, 4, 5, 6, 7, 8, 9], 10, 3, [0, 1, 2], [0.0] * 3)
+    assert tree_queries == [1, 1, 1] + [1, 2, 3] * 7
+    # Caliper: the second positive's nearest negative is used and outside the
+    # caliper, so one query settles that it has no match.
+    tree_queries.clear()
+    res = match_negatives([[0.0], [1.0]], ["near", "far"], [[0.0], [3.0]], caliper=0.5)
+    assert res == MatchResult(["near"], [1], 2, 2, [0], [0.0], caliper=0.5)
+    assert tree_queries == [1, 1]
