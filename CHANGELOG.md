@@ -36,6 +36,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   raises a `ValueError` naming the argument, before the cast. **Behaviour
   change** for complex input only: a call that used to return a result (with
   a `ComplexWarning`) now raises. Real-valued input of any dtype is unaffected.
+- `dinucleotide_shuffle` accepted any sequence type, though it only works on a
+  `str` (#16). It joins its walk into a `str` and compares dinucleotide counts
+  with the input's, so a tuple of bases never matched its own counts: every
+  attempt was discarded and it came back unchanged (`changed=False`,
+  `attempts=50`) on every seed, which `require_changed()` blamed on the
+  sequence, and `knockout_span` on a tuple was always inert. A list, numpy
+  array or bytes raised an unrelated `TypeError` mid-shuffle, or came back
+  unchanged when every draw was rejected. It now raises `TypeError` naming the
+  type before anything else. **Behaviour change** for non-`str` input only:
+  every call now raises this `TypeError`, including those that used to return
+  an unchanged result (always for a tuple or any non-`str` shorter than 3, and
+  for a list, array or bytes whenever every draw was rejected). `str` input,
+  subclasses such as `numpy.str_` included, is unaffected: every seeded
+  shuffle is identical.
 
 ## [0.4.0] - 2026-09-18
 
