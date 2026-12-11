@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `balance_report` read every group by column position but took its column
+  names from `pos` alone (#16). A `neg`, `matched_pos` or `matched_neg`
+  DataFrame with the same columns in another order was compared against the
+  wrong confound under the positives' label, silently: on one test set the
+  first confound's SMD read 5.04 instead of 0.17. It now raises a
+  `ValueError` naming both groups and their labels when the DataFrames passed
+  disagree on their column labels or order. **Behaviour change** for such
+  input only: a call that used to return a misaligned report now raises.
+  Frames that agree, plain arrays, and a frame mixed with arrays (which carry
+  no labels to check) are unaffected; `evaluate_confound` passes arrays.
 - `balance_report` raised a bare `IndexError` when `pos`, `neg`,
   `matched_pos` and `matched_neg` did not all have the same number of confound
   columns, or when a group was empty (#18). It now raises a `ValueError` that

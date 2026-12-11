@@ -165,6 +165,23 @@ def balance_report(
     ratio (positives / negatives, after matching) is nan for a 0/1 column, where
     it is a restatement of the mean difference and reads as extra evidence.
     """
+    # Every group is read by column POSITION. Frames that label their columns
+    # must agree, or a reordered one is compared against the wrong confound
+    # under the positives' label.
+    labelled = [
+        (role, list(group.columns))
+        for role, group in zip(
+            ("pos", "neg", "matched_pos", "matched_neg"), (pos, neg, matched_pos, matched_neg)
+        )
+        if hasattr(group, "columns")
+    ]
+    for role, labels in labelled[1:]:
+        if labels != labelled[0][1]:
+            raise ValueError(
+                f"column labels differ: {labelled[0][0]} has {labelled[0][1]}, {role} has "
+                f"{labels}. Groups are compared column by column by position; use the "
+                f"same columns in the same order in each."
+            )
     names = list(columns) if columns is not None else list(getattr(pos, "columns", []))
     pos, neg = _as_groups(pos, neg, what="unmatched: ")
     matched_pos, matched_neg = _as_groups(matched_pos, matched_neg, what="matched: ")
