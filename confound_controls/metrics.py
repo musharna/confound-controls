@@ -57,6 +57,8 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
         raise ValueError(f"y has {y.shape[0]} entries, p has {p.shape[0]}")
     if len(np.unique(y)) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    if n < 1:
+        raise ValueError(f"n must be at least 1 resample, got {n}")
 
     point = roc_auc_score(y, p)
     rng = np.random.RandomState(seed)
@@ -68,7 +70,10 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
             continue
         stats.append(roc_auc_score(y[b], p[b]))
 
-    if len(stats) < n // 2:
+    # Fewer than half, exactly. The bar was `n // 2`, which floors to 0 at n=1:
+    # a run whose only resample missed a class then took percentiles of an
+    # empty list and leaked IndexError. For odd n it also accepted 4 of 9.
+    if 2 * len(stats) < n:
         raise ValueError(
             f"only {len(stats)} of {n} bootstrap resamples contained both "
             f"classes; the interval would be built from too few replicates to "
