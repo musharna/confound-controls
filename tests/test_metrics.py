@@ -73,3 +73,77 @@ def test_even_n_accepts_exactly_half_and_refuses_one_fewer():
     # seed 3, n=10: 4 usable -> refused.
     with pytest.raises(ValueError, match=_too_few(4, 10, 1, 1)):
         bootstrap_auroc(_Y2, _P2, n=10, seed=3)
+
+
+# --- Exact pins (#16: 21 mutants survived on tests that checked properties,
+# matched refusals on a substring, and never called the defaults by value).
+
+EXACT = 1e-12
+
+# 20 positives, 20 negatives, distinct integer scores 0..39, AUROC 0.715. The
+# percentiles land between distinct bootstrap AUROCs, so the pin moves under
+# n=2001 (lo by 2e-5), seed=43, an unseeded RNG, and percentiles 3.5 / 98.5.
+_Y40 = np.r_[np.ones(20, int), np.zeros(20, int)]
+_P40 = np.array(
+    [31, 26, 35, 30, 20, 32, 39, 37, 15, 7, 16, 28, 0, 25, 8, 14, 19, 23, 33, 38]
+    + [12, 34, 4, 21, 29, 13, 3, 2, 6, 18, 1, 9, 10, 24, 17, 22, 5, 11, 27, 36]
+)
+
+
+def test_default_call_is_pinned_exactly():
+    ci = bootstrap_auroc(_Y40, _P40)
+    assert ci.point == pytest.approx(0.715, abs=EXACT)
+    assert ci.lo == pytest.approx(0.5421783358652386, abs=EXACT)
+    assert ci.hi == pytest.approx(0.8671953124999999, abs=EXACT)
+    assert all(type(v) is float for v in (ci.point, ci.lo, ci.hi))
+    # The defaults are n=2000, seed=42, and the same call twice is the same
+    # result, not merely close.
+    assert bootstrap_auroc(_Y40, _P40, n=2000, seed=42) == ci
+    assert bootstrap_auroc(_Y40, _P40) == ci
+
+
+def test_a_different_seed_is_a_different_interval_on_the_same_point():
+    ci = bootstrap_auroc(_Y40, _P40, seed=43)
+    assert ci.point == pytest.approx(0.715, abs=EXACT)
+    assert ci.lo == pytest.approx(0.5513566112250322, abs=EXACT)
+    assert ci.hi == pytest.approx(0.8596856725146197, abs=EXACT)
+
+
+def test_a_length_mismatch_names_both_lengths():
+    with pytest.raises(ValueError, match=r"^y has 3 entries, p has 2$"):
+        bootstrap_auroc([1, 0, 1], [0.1, 0.2])
+    with pytest.raises(ValueError, match=r"^y has 2 entries, p has 3$"):
+        bootstrap_auroc([1, 0], [0.1, 0.2, 0.3])
+    # Positive control: equal lengths run.
+    assert bootstrap_auroc([1, 0], [0.9, 0.1], n=10, seed=0) == AurocCI(1.0, 1.0, 1.0)
+
+
+def test_a_single_class_is_refused_with_the_whole_message():
+    for y in (np.ones(10), np.zeros(10)):
+        with pytest.raises(ValueError, match=r"^AUROC needs both classes present in y$"):
+            bootstrap_auroc(y, np.arange(10.0))
+    # Positive control: both classes present, perfectly separated.
+    ci = bootstrap_auroc(np.r_[np.ones(50), np.zeros(50)], np.r_[np.ones(50), np.zeros(50)])
+    assert ci == AurocCI(1.0, 1.0, 1.0)
+
+
+def test_too_few_resamples_message_names_the_class_counts():
+    # Unequal classes (1 positive, 2 negatives) so a message that counts the
+    # wrong class, or the complement, reads differently.
+    y = np.array([1, 0, 0])
+    p = np.array([0.2, 0.8, 0.1])
+    msg = (
+        "only 1 of 4 bootstrap resamples contained both classes; the interval "
+        "would be built from too few replicates to mean anything (n_pos=1, n_neg=2)"
+    )
+    with pytest.raises(ValueError) as exc:
+        bootstrap_auroc(y, p, n=4, seed=3)
+    assert str(exc.value) == msg
+
+    # Positive control on the same rows: seed 0 keeps resamples 1, 3 and 4
+    # (AUROC 0, 1, 1; resample 2 is all negatives). Counting stopped at the
+    # unusable draw would leave one replicate and be refused.
+    ci = bootstrap_auroc(y, p, n=4, seed=0)
+    assert ci.point == 0.5
+    assert ci.lo == pytest.approx(0.05, abs=EXACT)
+    assert ci.hi == 1.0
