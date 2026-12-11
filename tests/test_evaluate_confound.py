@@ -26,6 +26,7 @@ from confound_controls import (
     evaluate_confound,
     match_negatives,
     recovery,
+    run_battery,
     verdict,
 )
 
@@ -359,3 +360,34 @@ def test_a_confound_driven_score_is_pinned_too():
     y, p = ev["label"].to_numpy(), ev["gc"].to_numpy()
     assert res.ci == bootstrap_auroc(y, p, n=400)
     assert res.verdict == DRIVEN
+
+
+@pytest.mark.parametrize("columns", [[], (), iter([])], ids=["list", "tuple", "iterator"])
+def test_no_columns_to_match_on_is_refused_by_name(columns):
+    # An empty column list reached the KD-tree with zero confounds and leaked
+    # a bare IndexError ("Out of bounds on buffer access"). Matching on
+    # nothing controls for nothing.
+    df, probs = _twins()
+    with pytest.raises(ValueError) as e:
+        evaluate_confound(df, probs, columns, 0.88, name="gc")
+    assert str(e.value) == "gc: no columns to match on; there is nothing to control for"
+    # Positive control: the same frame with a real column evaluates.
+    assert evaluate_confound(df, probs, ["gc"], 0.88, name="gc").n_positives == N_PAIRS
+
+
+def test_columns_given_as_a_generator_are_read_once():
+    # The missing-column check used to exhaust a generator with its own
+    # list(columns), so the match read zero columns and leaked the same bare
+    # IndexError. The generator now gives exactly the list's result.
+    df, probs = _twins()
+    from_gen = evaluate_confound(df, probs, (c for c in ["gc"]), 0.88, bootstrap_n=200)
+    assert from_gen == evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=200)
+    assert from_gen.balance.columns == ["gc"]
+
+
+def test_run_battery_refuses_a_confound_with_no_columns():
+    df, probs = _twins()
+    with pytest.raises(ValueError) as e:
+        run_battery(df, probs, {"gc": ["gc"], "none": []}, 0.88)
+    assert str(e.value) == "none: no columns to match on; there is nothing to control for"
+    assert set(run_battery(df, probs, {"gc": ["gc"]}, 0.88, bootstrap_n=200)) == {"gc"}

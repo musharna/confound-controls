@@ -112,6 +112,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   now standardised like any other. Every other input gives the same match as
   before (bit-identical on 4,000 seeded random inputs at scales from 1e-150
   to 1e150).
+- `evaluate_confound` (and so `run_battery`) leaked a bare `IndexError` from
+  the KD-tree when `columns` was empty, and when it was a generator: the
+  missing-column check exhausted the generator with its own `list(columns)`,
+  so the match ran on zero columns. `columns` is now read once, and an empty
+  one raises `ValueError` ("`<name>`: no columns to match on; there is nothing
+  to control for"). **Behaviour change**: a generator of column names now
+  evaluates exactly like the same names in a list, where it used to raise.
+  A non-empty list or tuple gives the same result as before.
 
 ## [0.4.0] - 2026-09-18
 

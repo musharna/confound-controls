@@ -81,7 +81,12 @@ def evaluate_confound(
     """
     if require_complete_match is None:
         require_complete_match = caliper is None
-    missing = [c for c in list(columns) + [id_column, label_column] if c not in df.columns]
+    # Read once: a generator passed here was exhausted by the first list() of
+    # it (the missing-column check), so the match then ran on zero columns.
+    columns = list(columns)
+    if not columns:
+        raise ValueError(f"{name}: no columns to match on; there is nothing to control for")
+    missing = [c for c in columns + [id_column, label_column] if c not in df.columns]
     if missing:
         raise ValueError(
             f"{name}: columns not in frame: {missing}. Present: {list(df.columns)[:12]}"
@@ -105,9 +110,9 @@ def evaluate_confound(
         )
 
     match = match_negatives(
-        pos[list(columns)].to_numpy(),
+        pos[columns].to_numpy(),
         neg[id_column].tolist(),
-        neg[list(columns)].to_numpy(),
+        neg[columns].to_numpy(),
         method=method,
         caliper=caliper,
     )
@@ -125,11 +130,11 @@ def evaluate_confound(
     matched_pos = pos.iloc[match.matched_positions]
     matched_neg = neg.set_index(id_column, drop=False).loc[match.matched_ids]
     balance = balance_report(
-        pos[list(columns)].to_numpy(),
-        neg[list(columns)].to_numpy(),
-        matched_pos[list(columns)].to_numpy(),
-        matched_neg[list(columns)].to_numpy(),
-        columns=list(columns),
+        pos[columns].to_numpy(),
+        neg[columns].to_numpy(),
+        matched_pos[columns].to_numpy(),
+        matched_neg[columns].to_numpy(),
+        columns=columns,
         denominator=smd_denominator,
     )
     if max_smd is not None:
