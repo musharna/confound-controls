@@ -48,3 +48,6 @@ line-length = 100
 # "mutants", the guess raises FileNotFoundError and the child exits 1
 # (test_the_shuffle_is_deterministic_ACROSS_PROCESSES, every night since 09-18).
 source_paths = ["confound_controls"]
+# tests/test_readme.py reads README.md, which mutmut does not copy by default;
+# without it the clean run inside mutants/ fails and no mutant is checked.
+also_copy = ["README.md"]

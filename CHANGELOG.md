@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- README: the opt-out from the vacuous-control refusal said
+  `require_selective_match=False` was enough, but since 0.4.0 the balance
+  check refuses the README's own GC example as well; it now names
+  `max_smd=None` too. The `caliper=0.1` example quoted a bootstrap interval
+  (`CI[0.4350,0.5652]`) that no released version produces on that data; it now
+  shows the line `format_battery` prints (`CI[0.4343,0.5681]`). Documentation
+  only; the code is unchanged.
 - `balance_report` read every group by column position but took its column
   names from `pos` alone (#16). A `neg`, `matched_pos` or `matched_neg`
   DataFrame with the same columns in another order was compared against the

@@ -49,7 +49,10 @@ comparison equals the unmatched one and will report the confound as ruled out.
 ```
 
 Pass `require_selective_match=False` if you mean it; the result then carries
-`match_selective=False` and `format_battery` prints `[VACUOUS CONTROL]`.
+`match_selective=False` and `format_battery` prints `[VACUOUS CONTROL]`. When
+the confound separates the classes, as GC does here, a match that selected
+nothing balanced nothing, so the balance check below refuses it as well; add
+`max_smd=None` to get the result.
 
 ## The same failure, one size up
 
@@ -77,12 +80,14 @@ raising (`result.balance`, and `[IMBALANCED]` in `format_battery`).
 Balance is bought with a **caliper**: a positive with no negative within
 `caliper` standard deviations is left unmatched and reported, rather than paired
 with something that does not resemble it. Only matched positives are scored.
-The same data with `caliper=0.1`:
+The same data with `caliper=0.1`, as `format_battery` prints it:
 
 ```
-gc   AUROC=0.5015 CI[0.4350,0.5652] recovery=0.00 npos=148 -> confound-driven
-     SMD before 2.010   SMD after 0.005   var ratio 1.017
+  gc                 AUROC=0.5015 CI[0.4343,0.5681] recovery=0.00 npos=148 -> confound-driven  [INCOMPLETE MATCH: 152 positives left out]
 ```
+
+and `result.balance` reports |SMD| 2.010 before matching, 0.005 after, and a
+variance ratio of 1.017.
 
 With many confounds every sample is far from every other, and nearest-neighbour
 matching stops finding anyone. `method="propensity"` matches on the logit of
