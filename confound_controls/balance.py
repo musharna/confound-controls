@@ -179,8 +179,8 @@ def balance_report(
         if labels != labelled[0][1]:
             raise ValueError(
                 f"column labels differ: {labelled[0][0]} has {labelled[0][1]}, {role} has "
-                f"{labels}. Groups are compared column by column by position; select the "
-                f"same columns in the same order from each."
+                f"{labels}. Groups are compared column by column by position; use the "
+                f"same columns in the same order in each."
             )
     names = list(columns) if columns is not None else list(getattr(pos, "columns", []))
     pos, neg = _as_groups(pos, neg, what="unmatched: ")

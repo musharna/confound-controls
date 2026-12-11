@@ -371,8 +371,12 @@ def test_balance_report_refuses_frames_whose_column_labels_disagree():
     assert balance_report(pos, neg.to_numpy(), pos, neg.to_numpy()).smd_before == bare.smd_before
     swapped = neg[["length", "gc"]]
     msg = "column labels differ: pos has ['gc', 'length'], {} has {}"
-    with pytest.raises(ValueError, match=re.escape(msg.format("neg", "['length', 'gc']"))):
+    with pytest.raises(ValueError) as err:
         balance_report(pos, swapped, pos, neg)
+    assert str(err.value) == (
+        "column labels differ: pos has ['gc', 'length'], neg has ['length', 'gc']. Groups are "
+        "compared column by column by position; use the same columns in the same order in each."
+    )
     with pytest.raises(ValueError, match=re.escape(msg.format("matched_neg", "['length', 'gc']"))):
         balance_report(pos, neg, pos, swapped)
     with pytest.raises(ValueError, match=re.escape(msg.format("matched_pos", "['gc', 'len']"))):
