@@ -263,3 +263,88 @@ def test_smd_reference_must_match_the_compared_groups():
     assert standardized_mean_differences(pos, neg, reference=(ref_pos, ref_neg)) == pytest.approx(
         [1.0 / np.sqrt(8.0)]
     )
+
+
+# --- balance_report, pinned field by field (#16: 21 surviving mutants) ------
+
+
+def test_balance_report_names_columns_from_a_frame_or_else_by_position():
+    pos = np.array([[0.0, 1.0], [2.0, 4.0], [1.0, 3.0]])
+    neg = np.array([[1.0, 0.0], [3.0, 2.0], [2.0, 2.0]])
+    frame_pos = pd.DataFrame(pos, columns=["gc", "length"])
+    frame_neg = pd.DataFrame(neg, columns=["gc", "length"])
+    # A frame's own labels name the report when `columns` is not given.
+    named = balance_report(frame_pos, frame_neg, frame_pos[:2], frame_neg[:2])
+    assert named.columns == ["gc", "length"]
+    # A plain array has no labels: the report numbers the confounds.
+    numbered = balance_report(pos, neg, pos[:2], neg[:2])
+    assert numbered.columns == ["x0", "x1"]
+    # `columns` wins over a frame's labels.
+    renamed = balance_report(frame_pos, frame_neg, frame_pos, frame_neg, columns=("a", "b"))
+    assert renamed.columns == ["a", "b"]
+    # The names are labels only: every number is the same however they are given.
+    for report in (named, renamed):
+        assert report.smd_before == numbered.smd_before
+    assert named.smd_after == numbered.smd_after
+    assert named.variance_ratio_after == numbered.variance_ratio_after
+
+
+def test_balance_report_refuses_a_column_name_count_that_does_not_fit():
+    pos = np.array([[0.0, 1.0], [2.0, 4.0], [1.0, 3.0]])
+    neg = np.array([[1.0, 0.0], [3.0, 2.0], [2.0, 2.0]])
+    with pytest.raises(ValueError, match=r"^1 column names for 2 confounds$"):
+        balance_report(pos, neg, pos, neg, columns=["gc"])
+    with pytest.raises(ValueError, match=r"^3 column names for 2 confounds$"):
+        balance_report(pos, neg, pos, neg, columns=["gc", "length", "extra"])
+    # Control: the right count is accepted and used.
+    assert balance_report(pos, neg, pos, neg, columns=["gc", "length"]).columns == ["gc", "length"]
+
+
+def test_balance_report_uses_the_denominator_it_is_given_before_and_after(lalonde):
+    # pos variance 4, neg variance 1, unmatched mean difference 1; the matched
+    # halves differ by 0.5. Both SMDs divide by the UNMATCHED spread.
+    pos = np.array([[0.0], [2.0], [4.0]])
+    neg = np.array([[0.0], [1.0], [2.0]])
+    pooled = balance_report(pos, neg, pos[:2], neg[:2])
+    assert pooled.denominator == "pooled"
+    assert pooled.smd_before == [1.0 / np.sqrt(2.5)]
+    assert pooled.smd_after == [0.5 / np.sqrt(2.5)]
+    positives = balance_report(pos, neg, pos[:2], neg[:2], denominator="positives")
+    assert positives.denominator == "positives"
+    assert positives.smd_before == [0.5]
+    assert positives.smd_after == [0.25]
+    # And against MatchIt's summary(), which divides by the treated SD.
+    t, c, _ = lalonde
+    report = balance_report(
+        t[COVARIATES], c[COVARIATES], t[COVARIATES], c[COVARIATES], denominator="positives"
+    )
+    assert report.smd_before == pytest.approx(MATCHIT_SMD_ALL, abs=5e-6)
+    assert report.smd_after == pytest.approx(MATCHIT_SMD_ALL, abs=5e-6)
+
+
+def test_variance_ratio_is_skipped_only_when_both_unmatched_groups_are_0_1():
+    # Column 0: positives continuous, negatives 0/1. Column 1: the reverse.
+    # Column 2: 0/1 in both, the only one a ratio would restate the means of.
+    pos = np.array([[0.5, 0.0, 0.0], [1.5, 1.0, 1.0], [2.5, 1.0, 1.0]])
+    neg = np.array([[0.0, 0.5, 1.0], [1.0, 2.5, 0.0]])
+    ratios = balance_report(pos, neg, pos, neg).variance_ratio_after
+    assert ratios[0] == 2.0  # var(0.5, 1.5, 2.5) = 1 over var(0, 1) = 0.5
+    assert ratios[1] == pytest.approx(1 / 6, rel=1e-12)  # var(0, 1, 1) = 1/3 over 2
+    assert np.isnan(ratios[2])
+
+
+def test_variance_ratio_when_the_matched_negatives_do_not_vary():
+    # Unmatched columns are continuous, so every column gets a ratio. The matched
+    # negatives vary by 0.5 in column 0 (a ratio below 1 and above 0 in the
+    # denominator), and not at all in columns 1 and 2.
+    pos = np.array([[0.5, 0.5, 0.5], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])
+    neg = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [3.0, 3.0, 3.0]])
+    matched_pos = np.array([[0.0, 0.0, 2.0], [1.0, 1.0, 2.0]])  # var 0.5, 0.5, 0
+    matched_neg = np.array([[0.0, 3.0, 3.0], [1.0, 3.0, 3.0]])  # var 0.5, 0, 0
+    ratios = balance_report(pos, neg, matched_pos, matched_neg).variance_ratio_after
+    assert ratios[0] == 1.0
+    assert ratios[1] == np.inf  # positives spread, negatives do not
+    assert np.isnan(ratios[2])  # neither spreads: no ratio, not inf
+    # One matched pair has no sample variance at all: nan, not inf or a crash.
+    single = balance_report(pos, neg, matched_pos[:1], matched_neg[:1]).variance_ratio_after
+    assert all(np.isnan(single))
