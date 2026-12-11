@@ -122,6 +122,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   now standardised like any other. Every other input gives the same match as
   before (bit-identical on 4,000 seeded random inputs at scales from 1e-150
   to 1e150).
+- `bootstrap_auroc` (and so `evaluate_confound` and `run_battery`, through
+  `bootstrap_n`) had the same defect as `ablation_control` and
+  `paired_delta_auroc` (#16): with `n <= 0`, or `n=1` and a lone resample that
+  missed a class, it leaked a bare `IndexError` from `np.percentile` of an
+  empty list. It now raises `ValueError` for `n < 1`, and refuses any run where
+  fewer than half of the `n` resamples held both classes. **Behaviour change**
+  for odd `n` only: exactly `n // 2` usable resamples (e.g. 4 of 9) used to
+  pass and now raises. The default `n=2000` is unaffected.
 
 ## [0.4.0] - 2026-09-18
 
