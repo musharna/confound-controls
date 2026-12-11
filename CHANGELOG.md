@@ -130,6 +130,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   fewer than half of the `n` resamples held both classes. **Behaviour change**
   for odd `n` only: exactly `n // 2` usable resamples (e.g. 4 of 9) used to
   pass and now raises. The default `n=2000` is unaffected.
+- `evaluate_confound` (and so `run_battery`) leaked a bare `IndexError` from
+  the KD-tree when `columns` was empty, and when it was a generator: the
+  missing-column check exhausted the generator with its own `list(columns)`,
+  so the match ran on zero columns. `columns` is now read once, and an empty
+  one raises `ValueError` ("`<name>`: no columns to match on; there is nothing
+  to control for"). **Behaviour change**: a generator of column names now
+  evaluates exactly like the same names in a list, where it used to raise.
+  A non-empty list or tuple gives the same result as before.
 
 ## [0.4.0] - 2026-09-18
 
