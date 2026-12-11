@@ -18,10 +18,42 @@ from confound_controls import (
     grouped_delta_ci,
     knockout_span,
     sample_control_span,
+    sequence,
 )
-from confound_controls.sequence import ControlSpan, _draw_start
+from confound_controls.sequence import ControlSpan, _connected_to_last, _draw_start
 
 SEQ = "ACGTACGTTGCAACGTTTGCAGGCATACG"
+
+
+class _SweepCountingVerts(list):
+    """A vertex list that counts the passes made over it and refuses one past
+    `cap`, so a fixed-point loop that never settles fails instead of hanging."""
+
+    def __init__(self, items, cap):
+        super().__init__(items)
+        self.sweeps = 0
+        self.cap = cap
+
+    def __iter__(self):
+        self.sweeps += 1
+        if self.sweeps > self.cap:
+            raise AssertionError(f"verts walked {self.sweeps} times, cap {self.cap}")
+        return super().__iter__()
+
+
+@pytest.fixture(autouse=True)
+def _connectivity_cannot_hang(monkeypatch):
+    # _connected_to_last loops until a pass over `verts` changes nothing. Four of
+    # its #16 mutants never settle, and they hung whichever shuffle test reached
+    # them first, so they were timeouts, not failures. Every vertex list a
+    # shuffle builds here is counted instead. dinucleotide_shuffle walks it once
+    # per attempt and _connected_to_last at most len + 3 times, so 50 attempts
+    # over 4 bases is at most 400 passes; the busiest test here makes 204. The
+    # cap counts passes, not seconds, so a slow host cannot trip it.
+    vertices = sequence._vertices
+    monkeypatch.setattr(
+        sequence, "_vertices", lambda graph: _SweepCountingVerts(vertices(graph), cap=10_000)
+    )
 
 
 def test_dinucleotide_counts_are_preserved_exactly():
@@ -471,3 +503,134 @@ def test_every_prng_flavour_can_place_a_control_span_flush_against_the_end(make_
     # 201 draws with probability (5/6)**201 < 1e-15.
     span = sample_control_span(length=10, total=5, spans=[(0, 5)], rng=make_rng(0), attempts=200)
     assert span == ControlSpan(5, 5, True)
+
+
+# sample_control_span's tests sat far from its edges: no control of length 1 or
+# of the whole sequence, no real span starting exactly where a control would
+# end, no case where 0 was the only clear start, and nothing that counted its
+# draws, so 6 mutants survived (#16): both refusal thresholds one step off, `<=`
+# made `<` in the overlap test, start 0 dropped from the loop's draws or from
+# the fallback's, and the default of 50 attempts made 51.
+
+
+@_EVERY_PRNG_FLAVOUR
+def test_a_control_of_length_one_is_the_shortest_accepted(make_rng):
+    # length 1, total 1: the only start is 0, so the result is exact on any stream.
+    assert sample_control_span(1, 1, [], make_rng(0)) == ControlSpan(0, 1, True)
+    with pytest.raises(ValueError) as exc:
+        sample_control_span(1, 0, [], make_rng(0))
+    assert str(exc.value) == "control span length must be positive, got 0"
+
+
+@_EVERY_PRNG_FLAVOUR
+def test_a_control_as_long_as_the_sequence_is_accepted_and_one_longer_is_not(make_rng):
+    # total == length leaves exactly one start, 0; the refusal starts one past it.
+    assert sample_control_span(5, 5, [], make_rng(0)) == ControlSpan(0, 5, True)
+    with pytest.raises(ValueError) as exc:
+        sample_control_span(5, 6, [], make_rng(0))
+    assert str(exc.value) == (
+        "control span length 6 is longer than the sequence (5), so no placement "
+        "fits; the source clamped the range and returned a span running off the "
+        "end, flagged as if it were valid."
+    )
+
+
+@_EVERY_PRNG_FLAVOUR
+def test_a_control_can_end_exactly_where_a_real_span_starts(make_rng):
+    # Spans are half-open: [0, 5) and [5, 10) share no base. With (5, 10) taken,
+    # 0 is the only clear start, and it is also the lowest start there is, so this
+    # fails if the overlap test counts touching as overlapping or if the draws
+    # never reach 0. attempts=200 as in the flush-at-the-end test: an inclusive
+    # draw misses 0 on all 201 draws with probability (5/6)**201 < 1e-15.
+    span = sample_control_span(length=10, total=5, spans=[(5, 10)], rng=make_rng(0), attempts=200)
+    assert span == ControlSpan(0, 5, True)
+
+
+class _RecordingRandom(random.Random):
+    """A stdlib PRNG that logs each randint(a, b) it serves and what it drew.
+
+    CPython does not freeze randint's stream, so these tests pin the requests,
+    which are exact, and read the drawn values back rather than hardcoding them.
+    """
+
+    def __init__(self, seed):
+        super().__init__(seed)
+        self.asked = []
+        self.drawn = []
+
+    def randint(self, a, b):
+        drawn = super().randint(a, b)
+        self.asked.append((a, b))
+        self.drawn.append(drawn)
+        return drawn
+
+
+def test_a_control_span_draws_attempts_plus_one_starts_from_the_whole_range():
+    # (0, 10) covers the sequence, so no start is clear: every attempt misses and
+    # the fallback draw is what comes back, flagged as overlapping. Each draw is
+    # over every legal start, [0, length - total], and there are exactly
+    # attempts + 1 of them, with attempts defaulting to 50.
+    rng = _RecordingRandom(0)
+    span = sample_control_span(length=10, total=5, spans=[(0, 10)], rng=rng)
+    assert rng.asked == [(0, 5)] * 51
+    assert span == ControlSpan(rng.drawn[-1], 5, False)
+
+    rng = _RecordingRandom(0)
+    span = sample_control_span(length=10, total=5, spans=[(0, 10)], rng=rng, attempts=3)
+    assert rng.asked == [(0, 5)] * 4
+    assert span == ControlSpan(rng.drawn[-1], 5, False)
+
+    # Positive control: with a clear start available, the search stops at the
+    # first draw that lands on it, and reports it as clear.
+    rng = _RecordingRandom(0)
+    span = sample_control_span(length=10, total=5, spans=[(5, 10)], rng=rng)
+    assert span == ControlSpan(0, 5, True)
+    assert rng.drawn.index(0) == len(rng.drawn) - 1
+    assert rng.asked == [(0, 5)] * len(rng.drawn)
+
+
+# _connected_to_last is invisible through dinucleotide_shuffle. When the drawn
+# last edges do not all lead to the last base, the walk that follows strands
+# before it uses every edge, fails its own check, and the attempt reseeds
+# exactly as a False here would have, so the output is the same either way. A
+# helper that always said True left every seed of every pinned shuffle
+# unchanged, and 5 of its mutants survived (3 equivalent: None for False where
+# only truthiness is read) and 4 more hung (#16). It is therefore tested
+# directly: its answer, and how many sweeps it takes.
+
+
+@pytest.mark.parametrize(
+    "order, sweeps",
+    [
+        # Each pass reaches one more vertex back along A -> C -> G -> T: G, then
+        # C, then A, then a pass that changes nothing. Plus the pass that builds
+        # the table and the final all(): 1 + 4 + 1.
+        (["A", "C", "G", "T"], 6),
+        # The same chain listed from the last base outwards settles in one pass,
+        # plus the pass that confirms it: 1 + 2 + 1.
+        (["G", "C", "A", "T"], 4),
+    ],
+)
+def test_connectivity_runs_to_a_fixed_point_and_stops(order, sweeps):
+    verts = _SweepCountingVerts(order, cap=10)
+    assert _connected_to_last("T", {"A": "C", "C": "G", "G": "T"}, verts) is True
+    assert verts.sweeps == sweeps
+
+
+def test_connectivity_is_false_when_a_last_edge_cycles_away_from_the_last_base():
+    # A -> C -> A never reaches T, so the walk would strand.
+    verts = _SweepCountingVerts(["A", "C", "G", "T"], cap=10)
+    assert _connected_to_last("T", {"A": "C", "C": "A", "G": "T"}, verts) is False
+    # Positive control: redirect C's last edge onto the path to T.
+    verts = _SweepCountingVerts(["A", "C", "G", "T"], cap=10)
+    assert _connected_to_last("T", {"A": "C", "C": "G", "G": "T"}, verts) is True
+
+
+def test_connectivity_counts_only_the_last_base_and_listed_vertices_as_reachable():
+    # "ACAT": T occurs only at the end, has no out-edges and so is not a vertex;
+    # it is reachable because it is `last`. An edge to a base that is neither a
+    # vertex nor `last` reaches nothing.
+    verts = _SweepCountingVerts(["A", "C"], cap=10)
+    assert _connected_to_last("T", {"A": "C", "C": "T"}, verts) is True
+    verts = _SweepCountingVerts(["A", "C"], cap=10)
+    assert _connected_to_last("T", {"A": "C", "C": "N"}, verts) is False
