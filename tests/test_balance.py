@@ -11,6 +11,7 @@ nothing but the confound.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -348,3 +349,37 @@ def test_variance_ratio_when_the_matched_negatives_do_not_vary():
     # One matched pair has no sample variance at all: nan, not inf or a crash.
     single = balance_report(pos, neg, matched_pos[:1], matched_neg[:1]).variance_ratio_after
     assert all(np.isnan(single))
+
+
+def test_balance_report_refuses_frames_whose_column_labels_disagree():
+    # 0.4.0 took the names from `pos` and the values from every group by
+    # POSITION: negatives with their columns in another order were compared
+    # against the wrong confound under the positives' label. On this data the
+    # gc SMD read 5.04 instead of 0.17, with nothing to say why.
+    rng = np.random.default_rng(0)
+    pos = pd.DataFrame({"gc": rng.normal(5, 1, 50), "length": rng.normal(0, 1, 50)})
+    neg = pd.DataFrame({"gc": rng.normal(5, 1, 80), "length": rng.normal(0, 1, 80)})
+    # Control: the same labels in the same order in all four groups is a report,
+    # equal to the one on the bare arrays.
+    report = balance_report(pos, neg, pos[:30], neg[:30])
+    bare = balance_report(pos.to_numpy(), neg.to_numpy(), pos[:30].to_numpy(), neg[:30].to_numpy())
+    assert report.columns == ["gc", "length"]
+    assert report.smd_before == bare.smd_before
+    assert report.smd_after == bare.smd_after
+    assert report.smd_before == pytest.approx([0.16888, 0.07898], abs=5e-6)
+    # A frame mixed with plain arrays has only its own labels to go by: accepted.
+    assert balance_report(pos, neg.to_numpy(), pos, neg.to_numpy()).smd_before == bare.smd_before
+    swapped = neg[["length", "gc"]]
+    msg = "column labels differ: pos has ['gc', 'length'], {} has {}"
+    with pytest.raises(ValueError, match=re.escape(msg.format("neg", "['length', 'gc']"))):
+        balance_report(pos, swapped, pos, neg)
+    with pytest.raises(ValueError, match=re.escape(msg.format("matched_neg", "['length', 'gc']"))):
+        balance_report(pos, neg, pos, swapped)
+    with pytest.raises(ValueError, match=re.escape(msg.format("matched_pos", "['gc', 'len']"))):
+        balance_report(pos, neg, pos.rename(columns={"length": "len"}), neg)
+    # Naming the columns does not make a reordered frame line up.
+    with pytest.raises(ValueError, match=re.escape(msg.format("neg", "['length', 'gc']"))):
+        balance_report(pos, swapped, pos, neg, columns=["gc", "length"])
+    # The first labelled group is the yardstick when `pos` is a bare array.
+    with pytest.raises(ValueError, match=re.escape("neg has ['gc', 'length'], matched_neg has")):
+        balance_report(pos.to_numpy(), neg, pos.to_numpy(), swapped)
