@@ -6,6 +6,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `standardized_mean_differences` and `balance_report` accepted complex
+  confounds and compared only their real part (#16). Their
+  `np.asarray(..., dtype=float)` cast drops the imaginary part with nothing
+  but a numpy `ComplexWarning`, so positives that differed from the negatives
+  only in the imaginary part were reported as balanced (SMD 0.0); Python
+  `complex` values in an object array leaked the cast's bare `TypeError`.
+  They now raise a `ValueError` naming the group (`pos is complex; ...`,
+  prefixed `reference: `, `unmatched: ` or `matched: ` where the group is one
+  of a pair), before the cast, for a complex array and for complex values in
+  an object array, as `propensity_logit` does. **Behaviour change** for
+  complex input only: a call that used to return a report (with a
+  `ComplexWarning`) now raises. Real-valued input of any dtype is unaffected.
+  Through `evaluate_confound`: a complex column was already refused by
+  `match_negatives`; an object column holding complex values, which
+  `match_negatives` casts to its real part, used to return a result and now
+  raises at the balance check (`unmatched: pos is complex; ...`).
 - README: the opt-out from the vacuous-control refusal said
   `require_selective_match=False` was enough, but since 0.4.0 the balance
   check refuses the README's own GC example as well; it now names

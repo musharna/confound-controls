@@ -256,3 +256,132 @@ def test_verdict_flags_a_reliably_inverted_interval():
     assert _verdict(AurocCI(point=0.42, lo=0.36, hi=0.48), anchor=0.9) == INVERTED
     # positive control: an interval ABOVE chance with the same width is PARTIAL
     assert _verdict(AurocCI(point=0.58, lo=0.52, hi=0.64), anchor=0.9) == PARTIAL
+
+
+# --- run_battery / battery_passes / format_battery, pinned whole (#16) ------
+#
+# The tests above check verdicts on data whose truth is known. These pin the
+# glue: every argument run_battery forwards, battery_passes on each mix of
+# verdicts, and format_battery's text character for character, on results
+# built by hand so that each flag is on or off by construction.
+
+
+def test_run_battery_is_evaluate_confound_per_entry_with_every_keyword_forwarded():
+    df, probs = _frame()
+    anchor = 0.93
+    spec = {"other": ["other"], "both": ("other", "gc")}
+    kw = {"bootstrap_n": 150, "seed": 7, "recovery_threshold": 0.9, "max_smd": None}
+    got = run_battery(df, probs, spec, anchor, **kw)
+    assert list(got) == ["other", "both"]
+    for name, cols in spec.items():
+        assert got[name] == evaluate_confound(df, probs, list(cols), anchor, name=name, **kw)
+        assert got[name].name == name
+    # The pin can tell: the defaults give another interval for the same entry.
+    assert got["other"].ci != evaluate_confound(df, probs, ["other"], anchor, max_smd=None).ci
+
+
+def test_run_battery_refuses_an_empty_spec_by_its_whole_message():
+    df, probs = _frame()
+    with pytest.raises(ValueError) as e:
+        run_battery(df, probs, {}, 0.9)
+    assert str(e.value) == "spec is empty; there is nothing to control for"
+    # Positive control: a one-entry spec runs.
+    assert set(run_battery(df, probs, {"other": ["other"]}, 0.9, bootstrap_n=100)) == {"other"}
+
+
+def _hand_result(name, verdict_, *, complete=True, selective=True, unmatched=(), balance=None):
+    from confound_controls import AurocCI, ConfoundResult
+
+    return ConfoundResult(
+        name=name,
+        ci=AurocCI(point=0.71234, lo=0.61234, hi=0.81234),
+        recovery=0.6789,
+        verdict=verdict_,
+        n_positives=12,
+        n_matched_negatives=12,
+        match_complete=complete,
+        match_selective=selective,
+        unmatched_positions=list(unmatched),
+        balance=balance,
+    )
+
+
+def _hand_balance(smd_after):
+    from confound_controls import BalanceReport
+
+    return BalanceReport(
+        columns=["gc"],
+        smd_before=[0.9],
+        smd_after=[smd_after],
+        variance_ratio_after=[1.0],
+        n_positives_after=12,
+        n_negatives_after=12,
+    )
+
+
+def test_battery_passes_only_when_every_verdict_is_robust():
+    robust = _hand_result("a", ROBUST)
+    driven = _hand_result("b", DRIVEN)
+    assert battery_passes({"a": robust}) is True
+    assert battery_passes({"a": robust, "c": _hand_result("c", ROBUST)}) is True
+    assert battery_passes({"b": driven}) is False
+    assert battery_passes({"a": robust, "b": driven}) is False
+    assert battery_passes({"b": driven, "a": robust}) is False
+    assert battery_passes({"i": _hand_result("i", INCONCLUSIVE)}) is False
+
+
+def test_battery_passes_refuses_no_results_by_its_whole_message():
+    with pytest.raises(ValueError) as e:
+        battery_passes({})
+    assert str(e.value) == "no results; an empty battery cannot pass"
+    assert battery_passes({"a": _hand_result("a", ROBUST)}) is True
+
+
+def test_format_battery_text_is_pinned_character_for_character():
+    results = {
+        # Complete, selective, balanced: no flag at all.
+        "gc": _hand_result("gc", ROBUST, balance=_hand_balance(0.05)),
+        # Every flag, in order, each appended to the one before it.
+        "length": _hand_result(
+            "length",
+            DRIVEN,
+            complete=False,
+            selective=False,
+            unmatched=[3, 5, 8],
+            balance=_hand_balance(-0.12345),
+        ),
+        # A hand-built result with no balance report gets no balance flag.
+        "other": _hand_result("other", ROBUST),
+        # Imbalance alone, and a vacuous control alone.
+        "imb": _hand_result("imb", ROBUST, balance=_hand_balance(0.2)),
+        "vac": _hand_result("vac", ROBUST, selective=False),
+    }
+    row = "AUROC=0.7123 CI[0.6123,0.8123] recovery=0.68 npos=12 -> "
+    assert format_battery(results, 0.876543) == "\n".join(
+        [
+            "confound battery (anchor AUROC=0.8765)",
+            "",
+            f"  gc                 {row}confound-robust",
+            (
+                f"  length             {row}confound-driven"
+                "  [INCOMPLETE MATCH: 3 positives left out]"
+                "  [VACUOUS CONTROL: whole pool used]"
+                "  [IMBALANCED: max |SMD| = 0.123]"
+            ),
+            f"  other              {row}confound-robust",
+            f"  imb                {row}confound-robust  [IMBALANCED: max |SMD| = 0.200]",
+            f"  vac                {row}confound-robust  [VACUOUS CONTROL: whole pool used]",
+            "",
+            "BATTERY PASS: False",
+        ]
+    )
+    # A battery of one clean robust result passes, and says so.
+    assert format_battery({"gc": results["gc"]}, 0.876543) == "\n".join(
+        [
+            "confound battery (anchor AUROC=0.8765)",
+            "",
+            f"  gc                 {row}confound-robust",
+            "",
+            "BATTERY PASS: True",
+        ]
+    )

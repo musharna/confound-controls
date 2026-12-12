@@ -26,7 +26,16 @@ import numpy as np
 _DENOMINATORS = ("pooled", "positives")
 
 
-def _as_matrix(x) -> np.ndarray:
+def _as_matrix(x, name: str) -> np.ndarray:
+    # The float cast below keeps only the real part of complex input, and numpy
+    # merely warns, so groups that differed only in their imaginary part read
+    # as balanced (SMD 0.0). Refuse it here, before the cast, by name, as
+    # propensity_logit does. The dtype is not enough: an object array (a
+    # DataFrame's object column, say) can hold complex scalars, so each cell of
+    # an object array is looked at.
+    cells = np.asarray(x)
+    if np.iscomplexobj(cells) or (cells.dtype == object and any(map(np.iscomplexobj, cells.flat))):
+        raise ValueError(f"{name} is complex; casting it to float would drop the imaginary part")
     a = np.asarray(x, dtype=float)
     if a.ndim == 1:
         a = a.reshape(-1, 1)
@@ -40,7 +49,7 @@ def _as_groups(pos, neg, *, what: str = "") -> tuple:
 
     Emptiness is checked first: `[]` becomes a (0, 1) matrix, so an empty group
     would otherwise be reported as having one confound."""
-    pos, neg = _as_matrix(pos), _as_matrix(neg)
+    pos, neg = _as_matrix(pos, f"{what}pos"), _as_matrix(neg, f"{what}neg")
     if not len(pos) or not len(neg):
         raise ValueError(
             f"{what}need both groups; got {len(pos)} positives and {len(neg)} negatives"
@@ -78,6 +87,8 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
 
     A confound with no spread gives 0.0 when the means agree and inf when they
     do not: the groups differ by something no amount of standardising can scale.
+    Complex input -- a complex array, or complex values in an object array --
+    is refused rather than compared on its real part.
     """
     if denominator not in _DENOMINATORS:
         raise ValueError(f"denominator must be one of {_DENOMINATORS}, got {denominator!r}")
