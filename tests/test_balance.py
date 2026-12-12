@@ -480,3 +480,55 @@ def test_evaluate_confound_refuses_an_object_column_of_complex_confounds():
     )
     with pytest.raises(ValueError, match=whole):
         evaluate_confound(df.assign(gc=cplx), prob, ["gc"], 0.9, **kw)
+
+
+# --- the helpers under standardized_mean_differences, pinned by value (#16) --
+#
+# Each input below has an SMD that can be written down by hand, chosen so that
+# the line it pins changes the number: a 1-D input whose length could be read
+# as two columns, a pooled SD of exactly 1, a 0/1 column whose p(1-p) differs
+# from its sample variance, groups of one and two rows.
+
+
+def test_a_1d_group_is_one_confound_with_a_hand_computed_smd():
+    # pos var 5/3, neg var 1/3 (0/1 values, but pos is not 0/1, so sample
+    # variances): pooled SD exactly 1, mean difference 1.5 - 0.5 = 1.
+    assert standardized_mean_differences([0.0, 1.0, 2.0, 3.0], [0.0, 0.0, 1.0, 1.0]) == [1.0]
+    # The same values as one explicit column: the same answer.
+    col = np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([[0.0], [0.0], [1.0], [1.0]])
+    assert standardized_mean_differences(*col) == [1.0]
+    # Read as two columns it would be two SMDs: the pin can tell.
+    two = standardized_mean_differences([[0.0, 1.0], [2.0, 3.0]], [[0.0, 0.0], [1.0, 1.0]])
+    assert len(two) == 2
+
+
+def test_a_group_that_is_not_1d_or_2d_is_refused_by_its_whole_message():
+    with pytest.raises(ValueError) as e:
+        standardized_mean_differences(np.zeros((2, 1, 1)), np.zeros((2, 1)))
+    assert str(e.value) == "expected a 2-D (n_samples, n_confounds) array, got 3-D"
+    with pytest.raises(ValueError) as e:
+        standardized_mean_differences(np.zeros((2, 1)), 5.0)
+    assert str(e.value) == "expected a 2-D (n_samples, n_confounds) array, got 0-D"
+    # Positive control: 2-D groups of the same values compare.
+    assert standardized_mean_differences(np.zeros((2, 1)), np.zeros((2, 1))) == [0.0]
+
+
+def test_low_precision_input_is_compared_in_float64():
+    # float16 arithmetic would give -0.49827...; the float64 cast gives the
+    # same answer as the float64 copy of the very same values, bit for bit.
+    pos = np.array([[0.1], [0.2], [0.7]], dtype=np.float16)
+    neg = np.array([[0.3], [0.3], [0.9]], dtype=np.float16)
+    want = standardized_mean_differences(pos.astype(np.float64), neg.astype(np.float64))
+    assert standardized_mean_differences(pos, neg) == want
+    assert want == [pytest.approx(-0.4986047130668939, abs=1e-15)]
+    # The pin can tell: the same SMD computed in float16 differs.
+    d16 = float(pos.mean() - neg.mean())
+    v16 = (float(pos.var(ddof=1)) + float(neg.var(ddof=1))) / 2
+    assert d16 / np.sqrt(v16) != want[0]
+
+
+def test_integer_and_bool_input_give_the_float_answer():
+    pos, neg = [[0], [2], [4]], [[0], [1], [2]]
+    assert standardized_mean_differences(pos, neg) == [1 / np.sqrt(2.5)]
+    flags = standardized_mean_differences([[True], [True], [False], [True]], [[False], [True]])
+    assert flags == standardized_mean_differences([[1.0], [1.0], [0.0], [1.0]], [[0.0], [1.0]])
