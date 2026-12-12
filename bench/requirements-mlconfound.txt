@@ -1,0 +1,10 @@
+# mlconfound gets its own environment. It pins pygam==0.8.0, which calls the
+# sparse-matrix `.A` attribute that scipy 1.14 removed, so it needs scipy<1.14;
+# causalml 0.18.0 requires scipy>=1.16. The two cannot share one environment
+# while each keeps its declared requirements.
+mlconfound==0.21.3
+pygam==0.8.0
+scipy==1.13.1
+numpy==2.2.6
+# mlconfound imports pkg_resources, which setuptools 81 removed.
+setuptools==80.10.2
