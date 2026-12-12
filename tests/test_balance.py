@@ -387,3 +387,96 @@ def test_balance_report_refuses_frames_whose_column_labels_disagree():
     # The first labelled group is the yardstick when `pos` is a bare array.
     with pytest.raises(ValueError, match=re.escape("neg has ['gc', 'length'], matched_neg has")):
         balance_report(pos.to_numpy(), neg, pos.to_numpy(), swapped)
+
+
+# --- complex confounds are refused, not cut to their real part (#16) --------
+
+_REAL_POS = np.array([[0.0], [1.0], [2.0]])
+_REAL_NEG = np.array([[0.0], [0.5], [1.0]])
+
+
+def _complex_holders():
+    """Each container a complex confound can arrive in, built from real rows + 5j."""
+
+    def object_array(rows, cell):
+        out = np.empty(rows.shape, dtype=object)
+        for index, value in np.ndenumerate(rows):
+            out[index] = cell(value + 5j)
+        return out
+
+    return {
+        "complex-ndarray": lambda rows: rows + 5j,
+        "list-of-python-complex": lambda rows: [[complex(v + 5j)] for v in rows[:, 0]],
+        "object-numpy-complex": lambda rows: object_array(rows, np.complex128),
+        "object-python-complex": lambda rows: object_array(rows, complex),
+        "object-0d-arrays": lambda rows: object_array(rows, np.array),
+        "frame-object-column": lambda rows: pd.DataFrame(
+            {"gc": pd.Series([np.complex128(v + 5j) for v in rows[:, 0]], dtype=object)}
+        ),
+    }
+
+
+_COMPLEX_CALLS = {
+    # (call with the four real groups, which argument gets the complex one, prefix)
+    "smd-pos": (lambda g: standardized_mean_differences(g[0], g[1]), 0, "pos"),
+    "smd-neg": (lambda g: standardized_mean_differences(g[0], g[1]), 1, "neg"),
+    "smd-ref-pos": (
+        lambda g: standardized_mean_differences(g[2], g[3], reference=(g[0], g[1])),
+        0,
+        "reference: pos",
+    ),
+    "smd-ref-neg": (
+        lambda g: standardized_mean_differences(g[2], g[3], reference=(g[0], g[1])),
+        1,
+        "reference: neg",
+    ),
+    "report-pos": (lambda g: balance_report(*g), 0, "unmatched: pos"),
+    "report-neg": (lambda g: balance_report(*g), 1, "unmatched: neg"),
+    "report-matched-pos": (lambda g: balance_report(*g), 2, "matched: pos"),
+    "report-matched-neg": (lambda g: balance_report(*g), 3, "matched: neg"),
+}
+
+
+@pytest.mark.parametrize("holder", list(_complex_holders()))
+@pytest.mark.parametrize("call", list(_COMPLEX_CALLS))
+def test_complex_confounds_are_refused_not_cast_to_their_real_part(call, holder):
+    # Regression: np.asarray(..., dtype=float) kept only the real part, with at
+    # most a numpy ComplexWarning, so positives that differed from the
+    # negatives only in their imaginary part were reported as balanced
+    # (SMD 0.0). The same defect #16 fixed in propensity_logit,
+    # incremental_validity and grouped_delta_ci.
+    run, slot, who = _COMPLEX_CALLS[call]
+    real = [_REAL_POS, _REAL_NEG, _REAL_POS[:2], _REAL_NEG[:2]]
+    if holder == "frame-object-column":
+        # Frames passed beside a frame must carry the same labels.
+        real = [pd.DataFrame({"gc": g[:, 0]}) for g in real]
+    # Positive control: the real values give a finite, non-zero answer.
+    ok = run(real)
+    first = ok[0] if isinstance(ok, list) else ok.smd_before[0]
+    assert np.isfinite(first) and first != 0.0
+    groups = list(real)
+    groups[slot] = _complex_holders()[holder](_REAL_POS if slot % 2 == 0 else _REAL_NEG)
+    with pytest.raises(ValueError) as e:
+        run(groups)
+    assert str(e.value) == (f"{who} is complex; casting it to float would drop the imaginary part")
+
+
+def test_evaluate_confound_refuses_an_object_column_of_complex_confounds():
+    # match_negatives refuses a complex column by its dtype but casts an object
+    # column of complex values to its real part, so evaluate_confound used to
+    # score a match made, and balanced, on numbers the caller never passed.
+    df, prob, _ = confounded_frame(n_pos=40, n_neg=120, shift=0.0, seed=4)
+    real = pd.Series(df["gc"].to_numpy(), dtype=object)
+    kw = {"max_smd": None, "bootstrap_n": 100}
+    # Positive control: the same real values in an object column evaluate,
+    # exactly as the float column does.
+    as_object = evaluate_confound(df.assign(gc=real), prob, ["gc"], 0.9, **kw)
+    assert as_object == evaluate_confound(df, prob, ["gc"], 0.9, **kw)
+    cplx = pd.Series([np.complex128(v + 1j) for v in df["gc"]], dtype=object)
+    # The balance check refuses it; if match_negatives comes to refuse object
+    # arrays itself, its own message (naming `pos_vecs`) is the right answer too.
+    whole = (
+        r"^(unmatched: pos|pos_vecs) is complex; casting it to float would drop the imaginary part$"
+    )
+    with pytest.raises(ValueError, match=whole):
+        evaluate_confound(df.assign(gc=cplx), prob, ["gc"], 0.9, **kw)
