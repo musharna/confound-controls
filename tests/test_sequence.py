@@ -634,3 +634,21 @@ def test_connectivity_counts_only_the_last_base_and_listed_vertices_as_reachable
     assert _connected_to_last("T", {"A": "C", "C": "T"}, verts) is True
     verts = _SweepCountingVerts(["A", "C"], cap=10)
     assert _connected_to_last("T", {"A": "C", "C": "N"}, verts) is False
+
+
+# dinucleotide_counts was only ever compared with itself (the shuffle's counts
+# against the input's), so a count that added 2, set 1, read three bases or ran
+# one step past the end changed both sides alike and 4 mutants survived (#16).
+# Its answers are pinned by hand here.
+def test_dinucleotide_counts_are_counted_by_hand():
+    # "AACGAAA": AA at 0, 4 and 5; AC, CG and GA once each. The repeated AA
+    # tells += 1 from = 1 or += 2; the run to the last pair tells a range one
+    # short; nothing shorter or longer than a pair is a key.
+    counts = dinucleotide_counts("AACGAAA")
+    assert counts == {"AA": 3, "AC": 1, "CG": 1, "GA": 1}
+    assert list(counts) == ["AA", "AC", "CG", "GA"]  # first-seen order
+    assert type(counts) is dict  # not the defaultdict it is built in
+    # A pair is the shortest input with a count; below that there is none.
+    assert dinucleotide_counts("AC") == {"AC": 1}
+    assert dinucleotide_counts("A") == {}
+    assert dinucleotide_counts("") == {}
