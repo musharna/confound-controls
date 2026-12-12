@@ -306,6 +306,19 @@ def _hand_result(name, verdict_, *, complete=True, selective=True, unmatched=(),
     )
 
 
+def _hand_balance(smd_after):
+    from confound_controls import BalanceReport
+
+    return BalanceReport(
+        columns=["gc"],
+        smd_before=[0.9],
+        smd_after=[smd_after],
+        variance_ratio_after=[1.0],
+        n_positives_after=12,
+        n_negatives_after=12,
+    )
+
+
 def test_battery_passes_only_when_every_verdict_is_robust():
     robust = _hand_result("a", ROBUST)
     driven = _hand_result("b", DRIVEN)
@@ -322,3 +335,53 @@ def test_battery_passes_refuses_no_results_by_its_whole_message():
         battery_passes({})
     assert str(e.value) == "no results; an empty battery cannot pass"
     assert battery_passes({"a": _hand_result("a", ROBUST)}) is True
+
+
+def test_format_battery_text_is_pinned_character_for_character():
+    results = {
+        # Complete, selective, balanced: no flag at all.
+        "gc": _hand_result("gc", ROBUST, balance=_hand_balance(0.05)),
+        # Every flag, in order, each appended to the one before it.
+        "length": _hand_result(
+            "length",
+            DRIVEN,
+            complete=False,
+            selective=False,
+            unmatched=[3, 5, 8],
+            balance=_hand_balance(-0.12345),
+        ),
+        # A hand-built result with no balance report gets no balance flag.
+        "other": _hand_result("other", ROBUST),
+        # Imbalance alone, and a vacuous control alone.
+        "imb": _hand_result("imb", ROBUST, balance=_hand_balance(0.2)),
+        "vac": _hand_result("vac", ROBUST, selective=False),
+    }
+    row = "AUROC=0.7123 CI[0.6123,0.8123] recovery=0.68 npos=12 -> "
+    assert format_battery(results, 0.876543) == "\n".join(
+        [
+            "confound battery (anchor AUROC=0.8765)",
+            "",
+            f"  gc                 {row}confound-robust",
+            (
+                f"  length             {row}confound-driven"
+                "  [INCOMPLETE MATCH: 3 positives left out]"
+                "  [VACUOUS CONTROL: whole pool used]"
+                "  [IMBALANCED: max |SMD| = 0.123]"
+            ),
+            f"  other              {row}confound-robust",
+            f"  imb                {row}confound-robust  [IMBALANCED: max |SMD| = 0.200]",
+            f"  vac                {row}confound-robust  [VACUOUS CONTROL: whole pool used]",
+            "",
+            "BATTERY PASS: False",
+        ]
+    )
+    # A battery of one clean robust result passes, and says so.
+    assert format_battery({"gc": results["gc"]}, 0.876543) == "\n".join(
+        [
+            "confound battery (anchor AUROC=0.8765)",
+            "",
+            f"  gc                 {row}confound-robust",
+            "",
+            "BATTERY PASS: True",
+        ]
+    )
