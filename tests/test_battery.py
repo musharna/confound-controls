@@ -287,3 +287,38 @@ def test_run_battery_refuses_an_empty_spec_by_its_whole_message():
     assert str(e.value) == "spec is empty; there is nothing to control for"
     # Positive control: a one-entry spec runs.
     assert set(run_battery(df, probs, {"other": ["other"]}, 0.9, bootstrap_n=100)) == {"other"}
+
+
+def _hand_result(name, verdict_, *, complete=True, selective=True, unmatched=(), balance=None):
+    from confound_controls import AurocCI, ConfoundResult
+
+    return ConfoundResult(
+        name=name,
+        ci=AurocCI(point=0.71234, lo=0.61234, hi=0.81234),
+        recovery=0.6789,
+        verdict=verdict_,
+        n_positives=12,
+        n_matched_negatives=12,
+        match_complete=complete,
+        match_selective=selective,
+        unmatched_positions=list(unmatched),
+        balance=balance,
+    )
+
+
+def test_battery_passes_only_when_every_verdict_is_robust():
+    robust = _hand_result("a", ROBUST)
+    driven = _hand_result("b", DRIVEN)
+    assert battery_passes({"a": robust}) is True
+    assert battery_passes({"a": robust, "c": _hand_result("c", ROBUST)}) is True
+    assert battery_passes({"b": driven}) is False
+    assert battery_passes({"a": robust, "b": driven}) is False
+    assert battery_passes({"b": driven, "a": robust}) is False
+    assert battery_passes({"i": _hand_result("i", INCONCLUSIVE)}) is False
+
+
+def test_battery_passes_refuses_no_results_by_its_whole_message():
+    with pytest.raises(ValueError) as e:
+        battery_passes({})
+    assert str(e.value) == "no results; an empty battery cannot pass"
+    assert battery_passes({"a": _hand_result("a", ROBUST)}) is True
