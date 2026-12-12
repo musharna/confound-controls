@@ -550,3 +550,20 @@ def test_smd_refuses_an_empty_or_mismatched_group_without_a_prefix():
         assert str(e.value) == message
     # Positive control: one row each is enough to compare.
     assert standardized_mean_differences([[1.0]], [[3.0]]) == [-np.inf]
+
+
+def test_sample_variances_need_two_rows_and_use_ddof_1():
+    # Two rows each: ddof=1 variances 2 and 8, pooled SD sqrt(5); diff -2.
+    assert standardized_mean_differences([[0.0], [2.0]], [[1.0], [5.0]]) == [-2 / np.sqrt(5)]
+    # Three rows: var(ddof=1) of (0, 3, 6) is 9, of (0, 0, 3) is 3.
+    assert standardized_mean_differences([[0.0], [3.0], [6.0]], [[0.0], [0.0], [3.0]]) == [
+        2 / np.sqrt(6)
+    ]
+    # One row each: no spread to standardise by, so the sign of the
+    # difference, as inf (not nan, not a difference over a made-up SD of 1).
+    assert standardized_mean_differences([[2.0]], [[3.0]]) == [-np.inf]
+    assert standardized_mean_differences([[3.0]], [[2.0]]) == [np.inf]
+    assert standardized_mean_differences([[2.0]], [[2.0]]) == [0.0]
+    # One row against several: the lone row contributes variance 0, the other
+    # its own (2), so the pooled SD is exactly 1 and the SMD is the difference.
+    assert standardized_mean_differences([[2.0]], [[0.0], [2.0]]) == [1.0]
