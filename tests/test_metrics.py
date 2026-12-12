@@ -260,14 +260,31 @@ def test_recovery_refuses_an_anchor_at_or_below_chance_with_the_whole_message():
         (0.8, np.nan, 0.9),
         (0.8, 0.6, np.nan),
         (np.nan, 0.6, 0.9),
+        # Infinite values satisfy lo <= hi, and read as the most confident
+        # verdict there is: AurocCI(inf, 0.6, 0.9) was ROBUST (review, #42).
+        (np.inf, 0.6, 0.9),
+        (0.7, 0.6, np.inf),
+        (0.7, -np.inf, 0.9),
+        (-np.inf, 0.6, 0.9),
     ],
-    ids=["swapped", "swapped-wide", "all-nan", "nan-lo", "nan-hi", "nan-point"],
+    ids=[
+        "swapped",
+        "swapped-wide",
+        "all-nan",
+        "nan-lo",
+        "nan-hi",
+        "nan-point",
+        "inf-point",
+        "inf-hi",
+        "minus-inf-lo",
+        "minus-inf-point",
+    ],
 )
-def test_an_interval_with_lo_above_hi_or_a_nan_is_refused(point, lo, hi):
+def test_an_interval_with_lo_above_hi_or_a_non_finite_value_is_refused(point, lo, hi):
     with pytest.raises(ValueError) as exc:
         AurocCI(point, lo, hi)
     assert str(exc.value) == (
-        f"AurocCI needs lo <= hi and no NaN; got point={point}, lo={lo}, hi={hi}"
+        f"AurocCI needs finite values with lo <= hi; got point={point}, lo={lo}, hi={hi}"
     )
     # Positive control: the same numbers as a well-formed interval are
     # accepted and classified.

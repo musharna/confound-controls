@@ -731,14 +731,28 @@ def test_confirmation_is_strict_at_each_of_its_three_boundaries():
         (0.3, np.nan, 0.5),
         (0.3, 0.1, np.nan),
         (np.nan, 0.1, 0.5),
+        # Infinite values satisfy lo <= hi: GroupedDelta(inf, 0.1, 0.5) was
+        # CONFIRMED (review, #42).
+        (np.inf, 0.1, 0.5),
+        (0.3, 0.1, np.inf),
+        (0.3, -np.inf, 0.5),
     ],
-    ids=["swapped", "all-nan", "nan-lo", "nan-hi", "nan-mean"],
+    ids=[
+        "swapped",
+        "all-nan",
+        "nan-lo",
+        "nan-hi",
+        "nan-mean",
+        "inf-mean",
+        "inf-hi",
+        "minus-inf-lo",
+    ],
 )
-def test_a_grouped_delta_with_lo_above_hi_or_a_nan_is_refused(mean, lo, hi):
+def test_a_grouped_delta_with_lo_above_hi_or_a_non_finite_value_is_refused(mean, lo, hi):
     with pytest.raises(ValueError) as exc:
         GroupedDelta(mean, lo, hi, 12)
     assert str(exc.value) == (
-        f"GroupedDelta needs lo <= hi and no NaN; got mean={mean}, lo={lo}, hi={hi}"
+        f"GroupedDelta needs finite values with lo <= hi; got mean={mean}, lo={lo}, hi={hi}"
     )
     # Positive control: the same interval the right way round is accepted and
     # is not confirmed, because it straddles zero.

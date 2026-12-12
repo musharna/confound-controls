@@ -267,11 +267,11 @@ class GroupedDelta:
 
     def __post_init__(self) -> None:
         # As AurocCI (#16): a -0.10..0.40 interval with its bounds swapped
-        # excluded zero, and confirm_knockout confirmed it. `not lo <= hi` is
-        # also true when either bound is NaN.
-        if not self.lo <= self.hi or np.isnan(self.mean):
+        # excluded zero, and confirm_knockout confirmed it; so did an infinite
+        # mean, which satisfies lo <= hi (review, #42).
+        if not (np.isfinite([self.mean, self.lo, self.hi]).all() and self.lo <= self.hi):
             raise ValueError(
-                f"GroupedDelta needs lo <= hi and no NaN; got "
+                f"GroupedDelta needs finite values with lo <= hi; got "
                 f"mean={self.mean}, lo={self.lo}, hi={self.hi}"
             )
 
