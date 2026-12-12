@@ -532,3 +532,21 @@ def test_integer_and_bool_input_give_the_float_answer():
     assert standardized_mean_differences(pos, neg) == [1 / np.sqrt(2.5)]
     flags = standardized_mean_differences([[True], [True], [False], [True]], [[False], [True]])
     assert flags == standardized_mean_differences([[1.0], [1.0], [0.0], [1.0]], [[0.0], [1.0]])
+
+
+def test_smd_refuses_an_empty_or_mismatched_group_without_a_prefix():
+    # Called directly, the groups are the caller's own `pos` and `neg`: the
+    # message names no pair (balance_report's say "unmatched: " / "matched: ").
+    cases = [
+        (([], [[1.0]]), "need both groups; got 0 positives and 1 negatives"),
+        (([[1.0], [2.0]], []), "need both groups; got 2 positives and 0 negatives"),
+        (([], []), "need both groups; got 0 positives and 0 negatives"),
+        (([[1.0, 2.0]], [[3.0]]), "confound count differs: 2 vs 1"),
+        (([[1.0]], [[2.0, 3.0]]), "confound count differs: 1 vs 2"),
+    ]
+    for (pos, neg), message in cases:
+        with pytest.raises(ValueError) as e:
+            standardized_mean_differences(pos, neg)
+        assert str(e.value) == message
+    # Positive control: one row each is enough to compare.
+    assert standardized_mean_differences([[1.0]], [[3.0]]) == [-np.inf]
