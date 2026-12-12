@@ -694,3 +694,27 @@ def test_knockout_span_refuses_a_span_outside_the_sequence_by_its_bounds(start, 
     assert str(exc.value) == f"span [{start}, {end}) is not inside a sequence of length 29"
     # Positive control: the widest legal span, [0, 29), is accepted.
     assert knockout_span(SEQ, 0, 29, seed=0) == dinucleotide_shuffle(SEQ, 0)
+
+
+# confirm_knockout's three clauses were tested well inside each one, so `>=`
+# for `>` in any of them survived (#16). Each strict inequality is tested at
+# its boundary, where it says no, and one float step past it, where it says yes.
+def test_confirmation_is_strict_at_each_of_its_three_boundaries():
+    control = _gd(0.05, -0.05, 0.15)
+    up = np.nextafter
+    # A pooled mean of exactly 0 is no drop, even with an interval above zero
+    # (a percentile interval need not contain its mean).
+    assert confirm_knockout(_gd(0.0, 0.01, 0.5), _gd(-0.1, -0.2, 0.0)) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(up(0.0, 1), 0.01, 0.5), _gd(-0.1, -0.2, 0.0)) == CONFIRMED
+    # An interval whose lower bound is exactly 0 touches zero.
+    assert confirm_knockout(_gd(0.3, 0.0, 0.5), control) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(0.3, up(0.0, 1), 0.5), control) == CONFIRMED
+    # A drop exactly equal to the control's is no larger than it.
+    assert confirm_knockout(_gd(0.3, 0.1, 0.5), _gd(0.3, 0.1, 0.5)) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(up(0.3, 1), 0.1, 0.5), _gd(0.3, 0.1, 0.5)) == CONFIRMED
+    # The clauses are joined by AND: each one false on its own is enough.
+    assert confirm_knockout(_gd(-0.3, 0.1, 0.5), _gd(-0.5, -0.6, -0.4)) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(0.3, -0.1, 0.5), control) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(0.3, 0.1, 0.5), _gd(0.4, 0.2, 0.6)) == NOT_CONFIRMED
+    # The verdicts are the two module constants, spelled as published.
+    assert (CONFIRMED, NOT_CONFIRMED) == ("confirmed", "not-confirmed")
