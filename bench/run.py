@@ -671,9 +671,15 @@ def task_shuffle(avail, n_seeds, n_uniform):
     useq = "ACGTTGCAACGTTA"
     space = eulerian_sequences(useq)
     uni = []
+    # Far-apart seeds: a prime stride, so no seed is another's retry seed
+    # (s + 7919 k, k <= 50), and small enough that every seed fits the C int
+    # ushuffle.set_seed takes.
+    stride = 100_003
+    if n_uniform * stride + 1 >= 2**31:
+        raise ValueError(f"--uniform-draws {n_uniform} is too many for a C-int seed")
     seedings = {
         "0, 1, 2, ...": range(n_uniform),
-        "0, 1000003, 2000006, ...": range(0, n_uniform * 1_000_003, 1_000_003),
+        f"0, {stride}, {2 * stride}, ...": range(0, n_uniform * stride, stride),
     }
     for (tname, fn), (sname, seeds) in itertools.product(tools.items(), seedings.items()):
         draws = Counter(fn(useq, s)[0] for s in seeds)
