@@ -1,0 +1,321 @@
+scenario,seed,tool,question,answer,score,seconds
+vacuous,0,no control (unmatched AUROC),survives,confound-robust,wrong,2.833185469
+vacuous,0,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,0,confound-controls caliper=0.2,survives,confound-driven,correct,3.1444211059999816
+vacuous,0,MatchIt default,survives,confound-robust,wrong,3.073773817000159
+vacuous,0,MatchIt caliper=0.2,survives,confound-driven,correct,2.7930140709999596
+vacuous,0,causalml default,survives,confound-driven,correct,2.7749544009998317
+vacuous,0,psmpy default,survives,error,no answer,0.0295563019999463
+vacuous,1,no control (unmatched AUROC),survives,confound-robust,wrong,2.8145717419999983
+vacuous,1,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,1,confound-controls caliper=0.2,survives,confound-driven,correct,2.445517665000125
+vacuous,1,MatchIt default,survives,confound-robust,wrong,2.869676124000123
+vacuous,1,MatchIt caliper=0.2,survives,confound-driven,correct,2.491536910999885
+vacuous,1,causalml default,survives,confound-driven,correct,2.708644978999928
+vacuous,1,psmpy default,survives,error,no answer,0.005710252000199034
+vacuous,2,no control (unmatched AUROC),survives,confound-robust,wrong,2.6613456160000624
+vacuous,2,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,2,confound-controls caliper=0.2,survives,confound-driven,correct,2.508334214999877
+vacuous,2,MatchIt default,survives,confound-robust,wrong,2.75412214199992
+vacuous,2,MatchIt caliper=0.2,survives,confound-driven,correct,2.626927606000087
+vacuous,2,causalml default,survives,confound-driven,correct,2.6000082580001163
+vacuous,2,psmpy default,survives,error,no answer,0.005622056999982306
+vacuous,3,no control (unmatched AUROC),survives,confound-robust,wrong,2.662685528999873
+vacuous,3,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,3,confound-controls caliper=0.2,survives,confound-driven,correct,2.4368808410001748
+vacuous,3,MatchIt default,survives,confound-robust,wrong,2.9210321679999214
+vacuous,3,MatchIt caliper=0.2,survives,confound-driven,correct,2.822358905999963
+vacuous,3,causalml default,survives,confound-driven,correct,2.6884637040000143
+vacuous,3,psmpy default,survives,error,no answer,0.005215210999949704
+vacuous,4,no control (unmatched AUROC),survives,confound-robust,wrong,2.533309071999838
+vacuous,4,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,4,confound-controls caliper=0.2,survives,confound-driven,correct,2.6471352169999136
+vacuous,4,MatchIt default,survives,confound-robust,wrong,2.985583247000004
+vacuous,4,MatchIt caliper=0.2,survives,confound-driven,correct,2.7226802370000023
+vacuous,4,causalml default,survives,confound-driven,correct,2.85726299199996
+vacuous,4,psmpy default,survives,error,no answer,0.0061634549999780575
+vacuous,5,no control (unmatched AUROC),survives,confound-robust,wrong,2.567627716000061
+vacuous,5,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,5,confound-controls caliper=0.2,survives,confound-driven,correct,2.2032709289999275
+vacuous,5,MatchIt default,survives,confound-robust,wrong,2.782754624000083
+vacuous,5,MatchIt caliper=0.2,survives,confound-driven,correct,2.6648978909999914
+vacuous,5,causalml default,survives,confound-driven,correct,2.896487969000191
+vacuous,5,psmpy default,survives,error,no answer,0.005662761000166938
+vacuous,6,no control (unmatched AUROC),survives,confound-robust,wrong,2.5485650119999264
+vacuous,6,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,6,confound-controls caliper=0.2,survives,confound-driven,correct,2.338109945000042
+vacuous,6,MatchIt default,survives,confound-robust,wrong,2.7942433500000172
+vacuous,6,MatchIt caliper=0.2,survives,confound-driven,correct,2.445179527000051
+vacuous,6,causalml default,survives,confound-driven,correct,2.592458423000153
+vacuous,6,psmpy default,survives,error,no answer,0.005418096000084915
+vacuous,7,no control (unmatched AUROC),survives,confound-robust,wrong,2.478924662999816
+vacuous,7,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,7,confound-controls caliper=0.2,survives,confound-driven,correct,2.857625461000225
+vacuous,7,MatchIt default,survives,confound-robust,wrong,2.7409343100002808
+vacuous,7,MatchIt caliper=0.2,survives,confound-driven,correct,2.7516729989999513
+vacuous,7,causalml default,survives,confound-driven,correct,2.39757089800014
+vacuous,7,psmpy default,survives,error,no answer,0.005181605999950989
+vacuous,8,no control (unmatched AUROC),survives,confound-robust,wrong,2.546139330999722
+vacuous,8,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,8,confound-controls caliper=0.2,survives,confound-driven,correct,2.399017565000122
+vacuous,8,MatchIt default,survives,confound-robust,wrong,2.3679010040000756
+vacuous,8,MatchIt caliper=0.2,survives,confound-driven,correct,2.4246094590001195
+vacuous,8,causalml default,survives,confound-driven,correct,2.774748799000008
+vacuous,8,psmpy default,survives,error,no answer,0.005278467000152887
+vacuous,9,no control (unmatched AUROC),survives,confound-robust,wrong,2.370204779999767
+vacuous,9,confound-controls default,survives,refused (vacuous match),no answer,
+vacuous,9,confound-controls caliper=0.2,survives,confound-driven,correct,2.3478569539997807
+vacuous,9,MatchIt default,survives,confound-robust,wrong,2.7385356420002207
+vacuous,9,MatchIt caliper=0.2,survives,confound-driven,correct,2.7998525689998823
+vacuous,9,causalml default,survives,confound-driven,correct,2.082877921999625
+vacuous,9,psmpy default,survives,error,no answer,0.0072952139998960774
+imbalance,0,no control (unmatched AUROC),survives,confound-robust,wrong,3.238401174000046
+imbalance,0,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,0,confound-controls caliper=0.2,survives,confound-driven,correct,2.4503364729998793
+imbalance,0,MatchIt default,survives,confound-robust,wrong,2.863956859000231
+imbalance,0,MatchIt caliper=0.2,survives,partial,wrong,2.742477811000186
+imbalance,0,causalml default,survives,confound-driven,correct,2.8642452589997447
+imbalance,0,psmpy default,survives,confound-robust,wrong,3.173045314000319
+imbalance,1,no control (unmatched AUROC),survives,confound-robust,wrong,3.2765670940002565
+imbalance,1,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,1,confound-controls caliper=0.2,survives,confound-driven,correct,2.6990776339998774
+imbalance,1,MatchIt default,survives,partial,wrong,2.790862725000239
+imbalance,1,MatchIt caliper=0.2,survives,partial,wrong,2.626683416000102
+imbalance,1,causalml default,survives,confound-driven,correct,2.983397617999799
+imbalance,1,psmpy default,survives,partial,wrong,3.235263641999609
+imbalance,2,no control (unmatched AUROC),survives,confound-robust,wrong,3.1021054490001916
+imbalance,2,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,2,confound-controls caliper=0.2,survives,confound-driven,correct,2.318536853999831
+imbalance,2,MatchIt default,survives,partial,wrong,3.0138332539999064
+imbalance,2,MatchIt caliper=0.2,survives,confound-driven,correct,2.4083069299997115
+imbalance,2,causalml default,survives,confound-driven,correct,2.4343785840001146
+imbalance,2,psmpy default,survives,partial,wrong,2.9729608339998777
+imbalance,3,no control (unmatched AUROC),survives,confound-robust,wrong,3.327161702000012
+imbalance,3,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,3,confound-controls caliper=0.2,survives,confound-driven,correct,2.5378719639998053
+imbalance,3,MatchIt default,survives,confound-robust,wrong,2.7526295649998938
+imbalance,3,MatchIt caliper=0.2,survives,partial,wrong,2.5485228329996428
+imbalance,3,causalml default,survives,confound-driven,correct,2.784344527999565
+imbalance,3,psmpy default,survives,confound-robust,wrong,2.880238986999757
+imbalance,4,no control (unmatched AUROC),survives,confound-robust,wrong,2.9999576789996354
+imbalance,4,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,4,confound-controls caliper=0.2,survives,confound-driven,correct,2.4157306030001564
+imbalance,4,MatchIt default,survives,confound-robust,wrong,2.723680898999941
+imbalance,4,MatchIt caliper=0.2,survives,confound-driven,correct,2.656500758999784
+imbalance,4,causalml default,survives,confound-driven,correct,2.7887547160003123
+imbalance,4,psmpy default,survives,confound-robust,wrong,3.262598316000094
+imbalance,5,no control (unmatched AUROC),survives,confound-robust,wrong,3.1674383610002224
+imbalance,5,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,5,confound-controls caliper=0.2,survives,confound-driven,correct,2.5678741540000374
+imbalance,5,MatchIt default,survives,partial,wrong,2.691082957999759
+imbalance,5,MatchIt caliper=0.2,survives,partial,wrong,2.7352343459997246
+imbalance,5,causalml default,survives,confound-driven,correct,2.8328532219998124
+imbalance,5,psmpy default,survives,partial,wrong,3.0830044009999256
+imbalance,6,no control (unmatched AUROC),survives,confound-robust,wrong,3.128720285000327
+imbalance,6,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,6,confound-controls caliper=0.2,survives,confound-driven,correct,2.515676726000038
+imbalance,6,MatchIt default,survives,confound-robust,wrong,2.8973496179997094
+imbalance,6,MatchIt caliper=0.2,survives,confound-driven,correct,2.6269397420003187
+imbalance,6,causalml default,survives,confound-driven,correct,2.9790102730003127
+imbalance,6,psmpy default,survives,confound-robust,wrong,3.029500869000458
+imbalance,7,no control (unmatched AUROC),survives,confound-robust,wrong,3.0172861390001344
+imbalance,7,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,7,confound-controls caliper=0.2,survives,confound-driven,correct,2.509586655000021
+imbalance,7,MatchIt default,survives,partial,wrong,2.9771332920001004
+imbalance,7,MatchIt caliper=0.2,survives,partial,wrong,2.5386709340001907
+imbalance,7,causalml default,survives,confound-driven,correct,2.80863069499992
+imbalance,7,psmpy default,survives,partial,wrong,3.0984323539996694
+imbalance,8,no control (unmatched AUROC),survives,confound-robust,wrong,3.0055863210000098
+imbalance,8,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,8,confound-controls caliper=0.2,survives,confound-driven,correct,2.4200573590001113
+imbalance,8,MatchIt default,survives,confound-robust,wrong,2.9624238980001976
+imbalance,8,MatchIt caliper=0.2,survives,confound-driven,correct,2.675623395000188
+imbalance,8,causalml default,survives,confound-driven,correct,2.8096952390001206
+imbalance,8,psmpy default,survives,confound-robust,wrong,3.039045824999903
+imbalance,9,no control (unmatched AUROC),survives,confound-robust,wrong,3.3511033210002097
+imbalance,9,confound-controls default,survives,refused (imbalanced),no answer,
+imbalance,9,confound-controls caliper=0.2,survives,confound-driven,correct,2.603167199999916
+imbalance,9,MatchIt default,survives,partial,wrong,2.8702687110001133
+imbalance,9,MatchIt caliper=0.2,survives,confound-driven,correct,2.769780933999813
+imbalance,9,causalml default,survives,confound-driven,correct,2.772910726000191
+imbalance,9,psmpy default,survives,partial,wrong,2.927323766999507
+signal,0,no control (unmatched AUROC),survives,confound-robust,correct,2.733069799000077
+signal,0,confound-controls default,survives,confound-robust,correct,2.473712527000316
+signal,0,confound-controls caliper=0.2,survives,confound-robust,correct,2.4792784460000803
+signal,0,MatchIt default,survives,confound-robust,correct,2.643649288000026
+signal,0,MatchIt caliper=0.2,survives,confound-robust,correct,2.41636709299967
+signal,0,causalml default,survives,confound-robust,correct,2.5971110319997024
+signal,0,psmpy default,survives,confound-robust,correct,2.2917419109999173
+signal,1,no control (unmatched AUROC),survives,confound-robust,correct,2.855283788000179
+signal,1,confound-controls default,survives,confound-robust,correct,2.7050088010000763
+signal,1,confound-controls caliper=0.2,survives,confound-robust,correct,2.598582835000343
+signal,1,MatchIt default,survives,confound-robust,correct,2.5590658909996966
+signal,1,MatchIt caliper=0.2,survives,confound-robust,correct,2.7786874490002593
+signal,1,causalml default,survives,confound-robust,correct,2.803395195000121
+signal,1,psmpy default,survives,confound-robust,correct,2.4828898509999817
+signal,2,no control (unmatched AUROC),survives,confound-robust,correct,2.9180863149999823
+signal,2,confound-controls default,survives,confound-robust,correct,2.5457814090000284
+signal,2,confound-controls caliper=0.2,survives,confound-robust,correct,2.591533075999905
+signal,2,MatchIt default,survives,confound-robust,correct,2.5780140759997994
+signal,2,MatchIt caliper=0.2,survives,confound-robust,correct,2.71480342499982
+signal,2,causalml default,survives,confound-robust,correct,2.8745501459998195
+signal,2,psmpy default,survives,confound-robust,correct,2.8499960059998557
+signal,3,no control (unmatched AUROC),survives,confound-robust,correct,2.986534899000162
+signal,3,confound-controls default,survives,confound-robust,correct,2.5482455159999517
+signal,3,confound-controls caliper=0.2,survives,confound-robust,correct,2.704646894000234
+signal,3,MatchIt default,survives,confound-robust,correct,2.6882714109998997
+signal,3,MatchIt caliper=0.2,survives,confound-robust,correct,2.720699723000129
+signal,3,causalml default,survives,confound-robust,correct,2.554905686999973
+signal,3,psmpy default,survives,confound-robust,correct,2.4080625940000573
+signal,4,no control (unmatched AUROC),survives,confound-robust,correct,2.767942214999948
+signal,4,confound-controls default,survives,confound-robust,correct,2.3947230170001603
+signal,4,confound-controls caliper=0.2,survives,confound-robust,correct,2.36272993700004
+signal,4,MatchIt default,survives,confound-robust,correct,2.64711606799997
+signal,4,MatchIt caliper=0.2,survives,confound-robust,correct,2.6982257409997654
+signal,4,causalml default,survives,confound-robust,correct,2.712338670999543
+signal,4,psmpy default,survives,confound-robust,correct,2.4728520960002243
+signal,5,no control (unmatched AUROC),survives,confound-robust,correct,2.6978309640003317
+signal,5,confound-controls default,survives,confound-robust,correct,2.473537168999883
+signal,5,confound-controls caliper=0.2,survives,confound-robust,correct,2.893793901999743
+signal,5,MatchIt default,survives,confound-robust,correct,2.6150186100001265
+signal,5,MatchIt caliper=0.2,survives,confound-robust,correct,2.7998444239998825
+signal,5,causalml default,survives,confound-robust,correct,2.7007319710005504
+signal,5,psmpy default,survives,confound-robust,correct,2.584906313999909
+signal,6,no control (unmatched AUROC),survives,confound-robust,correct,2.9003376870000466
+signal,6,confound-controls default,survives,confound-robust,correct,2.4351120979999905
+signal,6,confound-controls caliper=0.2,survives,confound-robust,correct,2.537828476999948
+signal,6,MatchIt default,survives,confound-robust,correct,2.467388137999882
+signal,6,MatchIt caliper=0.2,survives,confound-robust,correct,2.6650502500002404
+signal,6,causalml default,survives,confound-robust,correct,2.834461158999602
+signal,6,psmpy default,survives,confound-robust,correct,2.795840949000194
+signal,7,no control (unmatched AUROC),survives,confound-robust,correct,2.797609887999897
+signal,7,confound-controls default,survives,confound-robust,correct,2.4624401000000944
+signal,7,confound-controls caliper=0.2,survives,confound-robust,correct,2.4115563800000928
+signal,7,MatchIt default,survives,confound-robust,correct,2.503607486999841
+signal,7,MatchIt caliper=0.2,survives,confound-robust,correct,2.7749334529999796
+signal,7,causalml default,survives,confound-robust,correct,2.8547486870002103
+signal,7,psmpy default,survives,confound-robust,correct,2.6464983330001814
+signal,8,no control (unmatched AUROC),survives,confound-robust,correct,2.8359401660000003
+signal,8,confound-controls default,survives,confound-robust,correct,2.4283443610001996
+signal,8,confound-controls caliper=0.2,survives,confound-robust,correct,2.4379041050001433
+signal,8,MatchIt default,survives,confound-robust,correct,2.5010904079999166
+signal,8,MatchIt caliper=0.2,survives,confound-robust,correct,2.3871554730002646
+signal,8,causalml default,survives,confound-robust,correct,2.7822148539999034
+signal,8,psmpy default,survives,confound-robust,correct,2.3918854170001396
+signal,9,no control (unmatched AUROC),survives,confound-robust,correct,2.8713158929999736
+signal,9,confound-controls default,survives,confound-robust,correct,2.519080484999904
+signal,9,confound-controls caliper=0.2,survives,confound-robust,correct,2.308203039000091
+signal,9,MatchIt default,survives,confound-robust,correct,2.677352555000289
+signal,9,MatchIt caliper=0.2,survives,confound-robust,correct,2.4869924709998523
+signal,9,causalml default,survives,confound-robust,correct,2.8473000019998835
+signal,9,psmpy default,survives,confound-robust,correct,2.6060136280002553
+mixed,0,no control (unmatched AUROC),survives,confound-robust,correct,2.8357761769998433
+mixed,0,confound-controls default,survives,confound-robust,correct,2.5423939030001748
+mixed,0,confound-controls caliper=0.2,survives,confound-robust,correct,2.5267619979999836
+mixed,0,MatchIt default,survives,confound-robust,correct,2.7659431619998105
+mixed,0,MatchIt caliper=0.2,survives,confound-robust,correct,2.5544672130000254
+mixed,0,causalml default,survives,confound-robust,correct,2.793524617999992
+mixed,0,psmpy default,survives,confound-robust,correct,2.712174070000401
+mixed,1,no control (unmatched AUROC),survives,confound-robust,correct,2.737913922000189
+mixed,1,confound-controls default,survives,confound-robust,correct,2.436622062999959
+mixed,1,confound-controls caliper=0.2,survives,confound-robust,correct,2.1701304360003633
+mixed,1,MatchIt default,survives,confound-robust,correct,2.0530229970001854
+mixed,1,MatchIt caliper=0.2,survives,confound-robust,correct,2.6131795140000103
+mixed,1,causalml default,survives,confound-robust,correct,2.5513658730001225
+mixed,1,psmpy default,survives,confound-robust,correct,2.6586821169998984
+mixed,2,no control (unmatched AUROC),survives,confound-robust,correct,2.6591152089999923
+mixed,2,confound-controls default,survives,confound-robust,correct,2.478878171999895
+mixed,2,confound-controls caliper=0.2,survives,confound-robust,correct,2.232375735000005
+mixed,2,MatchIt default,survives,confound-robust,correct,2.444070979000051
+mixed,2,MatchIt caliper=0.2,survives,confound-robust,correct,2.3241258000002274
+mixed,2,causalml default,survives,confound-robust,correct,2.7500742959996387
+mixed,2,psmpy default,survives,confound-robust,correct,2.5547234599998774
+mixed,3,no control (unmatched AUROC),survives,confound-robust,correct,2.7732743980000123
+mixed,3,confound-controls default,survives,confound-robust,correct,2.333848814999783
+mixed,3,confound-controls caliper=0.2,survives,confound-robust,correct,2.273892937000255
+mixed,3,MatchIt default,survives,confound-robust,correct,2.525631708000154
+mixed,3,MatchIt caliper=0.2,survives,confound-robust,correct,2.486645787999787
+mixed,3,causalml default,survives,confound-robust,correct,2.808744582000145
+mixed,3,psmpy default,survives,confound-robust,correct,2.695168233000004
+mixed,4,no control (unmatched AUROC),survives,confound-robust,correct,2.8950007749999713
+mixed,4,confound-controls default,survives,confound-robust,correct,2.48158937900007
+mixed,4,confound-controls caliper=0.2,survives,confound-robust,correct,2.656488078000166
+mixed,4,MatchIt default,survives,confound-robust,correct,2.7828077170000833
+mixed,4,MatchIt caliper=0.2,survives,confound-robust,correct,2.6814254389999443
+mixed,4,causalml default,survives,confound-robust,correct,2.514336209999783
+mixed,4,psmpy default,survives,confound-robust,correct,2.687073400999907
+mixed,5,no control (unmatched AUROC),survives,confound-robust,correct,2.7323323489999893
+mixed,5,confound-controls default,survives,confound-robust,correct,2.3047085100001823
+mixed,5,confound-controls caliper=0.2,survives,confound-robust,correct,2.1065452200000436
+mixed,5,MatchIt default,survives,confound-robust,correct,2.356573863000067
+mixed,5,MatchIt caliper=0.2,survives,confound-robust,correct,2.448737354000197
+mixed,5,causalml default,survives,confound-robust,correct,2.7298758860001726
+mixed,5,psmpy default,survives,confound-robust,correct,2.713480421999975
+mixed,6,no control (unmatched AUROC),survives,confound-robust,correct,2.6366862310001125
+mixed,6,confound-controls default,survives,confound-robust,correct,2.3486517110000023
+mixed,6,confound-controls caliper=0.2,survives,confound-robust,correct,2.7385153340001125
+mixed,6,MatchIt default,survives,confound-robust,correct,2.625493682000051
+mixed,6,MatchIt caliper=0.2,survives,confound-robust,correct,2.6431993519997885
+mixed,6,causalml default,survives,confound-robust,correct,2.824035745000401
+mixed,6,psmpy default,survives,confound-robust,correct,2.367888272000073
+mixed,7,no control (unmatched AUROC),survives,confound-robust,correct,2.741717150999648
+mixed,7,confound-controls default,survives,confound-robust,correct,2.5473659790000056
+mixed,7,confound-controls caliper=0.2,survives,confound-robust,correct,2.57282343199995
+mixed,7,MatchIt default,survives,confound-robust,correct,2.3110420779998204
+mixed,7,MatchIt caliper=0.2,survives,confound-robust,correct,2.692414166000377
+mixed,7,causalml default,survives,confound-robust,correct,2.7682124320003823
+mixed,7,psmpy default,survives,confound-robust,correct,2.5295363039999756
+mixed,8,no control (unmatched AUROC),survives,confound-robust,correct,2.9318559579996872
+mixed,8,confound-controls default,survives,confound-robust,correct,2.686029626999698
+mixed,8,confound-controls caliper=0.2,survives,confound-robust,correct,2.5159808880002856
+mixed,8,MatchIt default,survives,confound-robust,correct,2.8309169269998673
+mixed,8,MatchIt caliper=0.2,survives,confound-robust,correct,2.4717264389998053
+mixed,8,causalml default,survives,confound-robust,correct,2.5699311229996056
+mixed,8,psmpy default,survives,confound-robust,correct,2.7577092469996387
+mixed,9,no control (unmatched AUROC),survives,confound-robust,correct,2.8613908219999757
+mixed,9,confound-controls default,survives,confound-robust,correct,2.6686592729997756
+mixed,9,confound-controls caliper=0.2,survives,confound-robust,correct,2.5574112239996794
+mixed,9,MatchIt default,survives,confound-robust,correct,2.8093305849999086
+mixed,9,MatchIt caliper=0.2,survives,confound-robust,correct,2.6448692689999227
+mixed,9,causalml default,survives,confound-robust,correct,2.7239388130001316
+mixed,9,psmpy default,survives,confound-robust,correct,2.684722770999997
+vacuous,0,mlconfound partial_confound_test,depends,True,correct,2.2156977770000594
+vacuous,1,mlconfound partial_confound_test,depends,True,correct,2.4746873799999776
+vacuous,2,mlconfound partial_confound_test,depends,True,correct,2.489909393999824
+vacuous,3,mlconfound partial_confound_test,depends,True,correct,2.5707144119996883
+vacuous,4,mlconfound partial_confound_test,depends,True,correct,2.453775855999993
+vacuous,5,mlconfound partial_confound_test,depends,True,correct,2.4362444010002946
+vacuous,6,mlconfound partial_confound_test,depends,True,correct,2.42154295499995
+vacuous,7,mlconfound partial_confound_test,depends,True,correct,2.6370773659996303
+vacuous,8,mlconfound partial_confound_test,depends,True,correct,2.482283284999994
+vacuous,9,mlconfound partial_confound_test,depends,True,correct,2.727779979999923
+imbalance,0,mlconfound partial_confound_test,depends,True,correct,5.680950682999992
+imbalance,1,mlconfound partial_confound_test,depends,True,correct,4.814994097000181
+imbalance,2,mlconfound partial_confound_test,depends,True,correct,5.793249862999801
+imbalance,3,mlconfound partial_confound_test,depends,True,correct,5.367656211999929
+imbalance,4,mlconfound partial_confound_test,depends,True,correct,5.399294008000197
+imbalance,5,mlconfound partial_confound_test,depends,True,correct,5.507590187000005
+imbalance,6,mlconfound partial_confound_test,depends,True,correct,5.653038336999998
+imbalance,7,mlconfound partial_confound_test,depends,True,correct,5.519138589000249
+imbalance,8,mlconfound partial_confound_test,depends,True,correct,5.450447592999808
+imbalance,9,mlconfound partial_confound_test,depends,True,correct,5.073284756000248
+signal,0,mlconfound partial_confound_test,depends,False,correct,3.669669024000086
+signal,1,mlconfound partial_confound_test,depends,False,correct,3.8171492269998453
+signal,2,mlconfound partial_confound_test,depends,False,correct,3.9302215120001165
+signal,3,mlconfound partial_confound_test,depends,False,correct,4.032987329000207
+signal,4,mlconfound partial_confound_test,depends,False,correct,3.4749404439999125
+signal,5,mlconfound partial_confound_test,depends,False,correct,3.8812239579997367
+signal,6,mlconfound partial_confound_test,depends,False,correct,4.0196857350001665
+signal,7,mlconfound partial_confound_test,depends,False,correct,4.090149397999994
+signal,8,mlconfound partial_confound_test,depends,False,correct,3.5778900710001835
+signal,9,mlconfound partial_confound_test,depends,False,correct,3.355403362999823
+mixed,0,mlconfound partial_confound_test,depends,True,correct,4.028597496000202
+mixed,1,mlconfound partial_confound_test,depends,True,correct,3.546936592000293
+mixed,2,mlconfound partial_confound_test,depends,True,correct,4.144111651999992
+mixed,3,mlconfound partial_confound_test,depends,True,correct,4.152486253000006
+mixed,4,mlconfound partial_confound_test,depends,True,correct,3.2054287939999995
+mixed,5,mlconfound partial_confound_test,depends,True,correct,3.4479743909996614
+mixed,6,mlconfound partial_confound_test,depends,True,correct,4.07525097000007
+mixed,7,mlconfound partial_confound_test,depends,True,correct,4.29492646000017
+mixed,8,mlconfound partial_confound_test,depends,True,correct,3.809665706999567
+mixed,9,mlconfound partial_confound_test,depends,True,correct,3.9952163120001387

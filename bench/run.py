@@ -804,7 +804,7 @@ def summarise_classifier(rows, seeds):
     tools = list(dict.fromkeys(r["tool"] for r in rows))
     for scen, spec in SCENARIOS.items():
         lines.append(
-            f"\n**{scen}** - {spec['about']}. Truth: signal survives control = "
+            f"\n\n**{scen}** - {spec['about']}. Truth: signal survives control = "
             f"{'yes' if spec['survives'] else 'no'}; predictions depend on gc = "
             f"{'yes' if spec['depends'] else 'no'}.\n"
         )
@@ -852,13 +852,13 @@ def summarise_classifier(rows, seeds):
 
 def render(res) -> str:
     v = res["versions"]
-    parts = ["## Environment\n"]
+    parts = ["### Environment\n\n"]
     parts.append(", ".join(f"{k} {val}" for k, val in v.items() if val))
     missing = {k: why for k, why in res["availability"].items() if why}
     if missing:
         parts.append("\n\nNot run: " + "; ".join(f"{k} ({why})" for k, why in missing.items()))
     parts.append(
-        f"\n\n## 1. Classifier level: does the signal survive a control for gc?\n\n"
+        f"\n\n### 1. Classifier level: does the signal survive a control for gc?\n\n"
         f"Seeds {res['seeds'][0]}-{res['seeds'][-1]} ({len(res['seeds'])} runs per row). "
         f"Matchers other than confound-controls are scored by applying this repo's "
         f"`verdict()` to a 2000-resample bootstrap AUROC on the pairs each tool chose; "
@@ -869,7 +869,7 @@ def render(res) -> str:
         f"time inside `matchit()`, without R start-up); one core."
     )
     parts.append(summarise_classifier(res["classifier"], res["seeds"]))
-    parts.append("\n\n## 2. lalonde (public data) against MatchIt\n")
+    parts.append("\n\n### 2. lalonde (public data) against MatchIt\n\n")
     parts.append(
         f"Reference: MatchIt 4.5.5 output in tests/data ({res['lalonde_meta']['reference_pairs']}"
         " pairs; propensity glm, caliper 0.2 SD of the logit, largest first). "
@@ -909,7 +909,7 @@ def render(res) -> str:
             ],
         )
     )
-    parts.append("\n\n## 3. Dinucleotide shuffle\n\n")
+    parts.append("\n\n### 3. Dinucleotide shuffle\n\n")
     parts.append(
         table(
             [
@@ -983,7 +983,7 @@ def render(res) -> str:
             [[r["tool"], r["offset"], r["pairs"], r["same_output"]] for r in res["seed_pairs"]],
         )
     )
-    parts.append("\n\n## 4. Matching time by size (one confound, caliper 0.2)\n\n")
+    parts.append("\n\n### 4. Matching time by size (one confound, caliper 0.2)\n\n")
     sizes = list(dict.fromkeys((r["n_pos"], r["n_neg"]) for r in res["scaling"]))
     tools = list(dict.fromkeys(r["tool"] for r in res["scaling"]))
     get = {
@@ -1026,7 +1026,19 @@ def main(argv=None):
     ap.add_argument("--budget", type=float, default=60.0, help="seconds before a size is skipped")
     ap.add_argument("--quick", action="store_true", help="2 seeds, small sizes; for smoke tests")
     ap.add_argument("--no-doc", action="store_true", help="do not rewrite BENCHMARK.md")
+    ap.add_argument(
+        "--render-only",
+        action="store_true",
+        help="rebuild the tables from bench/results.json without running any tool",
+    )
     a = ap.parse_args(argv)
+    if a.render_only:
+        md = render(json.loads((BENCH / "results.json").read_text()))
+        (BENCH / "results.md").write_text(md.rstrip("\n") + "\n")
+        if not a.no_doc:
+            update_doc(md)
+        print(md)
+        return 0
     if a.quick:
         a.seeds, a.shuffle_seeds, a.uniform_draws = 2, 20, 2000
     sizes = [(300, 900), (1000, 3000), (3000, 9000)]
@@ -1054,7 +1066,7 @@ def main(argv=None):
 
     md = render(res)
     (BENCH / "results.json").write_text(json.dumps(res, indent=1, default=str) + "\n")
-    (BENCH / "results.md").write_text(md + "\n")
+    (BENCH / "results.md").write_text(md.rstrip("\n") + "\n")
     with open(BENCH / "results.csv", "w", newline="") as fh:
         w = csv.DictWriter(
             fh,
