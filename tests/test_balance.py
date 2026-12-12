@@ -552,6 +552,47 @@ def test_smd_refuses_an_empty_or_mismatched_group_without_a_prefix():
     assert standardized_mean_differences([[1.0]], [[3.0]]) == [-np.inf]
 
 
+def test_an_unknown_denominator_is_refused_by_its_whole_message():
+    for bad in ("POOLED", "treated", None):
+        with pytest.raises(ValueError) as e:
+            standardized_mean_differences([[0.0], [1.0]], [[1.0], [2.0]], denominator=bad)
+        assert str(e.value) == (f"denominator must be one of ('pooled', 'positives'), got {bad!r}")
+    with pytest.raises(ValueError) as e:
+        balance_report([[0.0], [1.0]], [[1.0], [2.0]], [[0.0]], [[1.0]], denominator="POOLED")
+    assert str(e.value) == "denominator must be one of ('pooled', 'positives'), got 'POOLED'"
+    # Positive control: both documented names, and the default, are accepted.
+    pos, neg = [[0.0], [2.0], [4.0]], [[0.0], [1.0], [2.0]]
+    assert standardized_mean_differences(pos, neg, denominator="pooled") == [1 / np.sqrt(2.5)]
+    assert standardized_mean_differences(pos, neg) == [1 / np.sqrt(2.5)]
+    assert standardized_mean_differences(pos, neg, denominator="positives") == [0.5]
+
+
+def test_a_0_1_confound_uses_p_one_minus_p_in_both_groups():
+    # pos: p = 3/4, p(1-p) = 3/16 (sample variance would be 1/4); neg: p = 1/4,
+    # 3/16 too. Pooled SD sqrt(3/16), positives' SD the same; diff 1/2.
+    pos = [[1.0], [1.0], [1.0], [0.0]]
+    neg = [[0.0], [0.0], [0.0], [1.0]]
+    want = [0.5 / np.sqrt(3 / 16)]
+    assert standardized_mean_differences(pos, neg) == want
+    assert standardized_mean_differences(pos, neg, denominator="positives") == want
+    # Unequal p: pos p = 1/2 (1/4), neg p = 1/4 (3/16). Pooled sqrt(7/32).
+    pos = [[1.0], [0.0], [1.0], [0.0]]
+    assert standardized_mean_differences(pos, neg) == [0.25 / np.sqrt(7 / 32)]
+    assert standardized_mean_differences(pos, neg, denominator="positives") == [0.25 / 0.5]
+
+
+def test_a_column_is_0_1_only_if_it_is_0_1_in_both_groups():
+    # Column 0: positives continuous, negatives 0/1. Column 1: the reverse.
+    # Neither is 0/1 as a whole, so both groups use sample variances.
+    pos = [[0.5, 1.0], [1.5, 0.0], [2.5, 1.0]]  # col 0 var 1, col 1 var 1/3
+    neg = [[0.0, 0.5], [1.0, 2.5]]  # col 0 var 1/2, col 1 var 2
+    smd = standardized_mean_differences(pos, neg)
+    assert smd == [1.0 / np.sqrt(0.75), (2 / 3 - 1.5) / np.sqrt(7 / 6)]
+    # Read as 0/1 (p(1-p) on its 0/1 group) column 0 would divide by
+    # sqrt((1 + 1/4) / 2) instead: the pin can tell.
+    assert smd[0] != 1.0 / np.sqrt(0.625)
+
+
 def test_sample_variances_need_two_rows_and_use_ddof_1():
     # Two rows each: ddof=1 variances 2 and 8, pooled SD sqrt(5); diff -2.
     assert standardized_mean_differences([[0.0], [2.0]], [[1.0], [5.0]]) == [-2 / np.sqrt(5)]
@@ -567,3 +608,16 @@ def test_sample_variances_need_two_rows_and_use_ddof_1():
     # One row against several: the lone row contributes variance 0, the other
     # its own (2), so the pooled SD is exactly 1 and the SMD is the difference.
     assert standardized_mean_differences([[2.0]], [[0.0], [2.0]]) == [1.0]
+
+
+def test_no_spread_gives_signed_infinity_or_zero():
+    # Constant and equal: 0.0. Constant and apart: inf with the difference's
+    # sign, in either direction.
+    assert standardized_mean_differences(np.ones((3, 1)), np.ones((4, 1))) == [0.0]
+    assert standardized_mean_differences(np.zeros((3, 1)), np.ones((4, 1))) == [-np.inf]
+    assert standardized_mean_differences(np.full((3, 1), 7.0), np.full((2, 1), 5.0)) == [np.inf]
+    # Spread in the reference makes the same means finite again.
+    ref = (np.array([[0.0], [2.0]]), np.array([[0.0], [0.0]]))  # pooled SD 1
+    assert standardized_mean_differences(
+        np.full((3, 1), 7.0), np.full((2, 1), 5.0), reference=ref
+    ) == [2.0]
