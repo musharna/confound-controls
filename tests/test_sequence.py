@@ -652,3 +652,45 @@ def test_dinucleotide_counts_are_counted_by_hand():
     assert dinucleotide_counts("AC") == {"AC": 1}
     assert dinucleotide_counts("A") == {}
     assert dinucleotide_counts("") == {}
+
+
+# knockout_span's tests used a span in the middle and matched its refusal on a
+# substring, so a span may not start at 0 or end at the last base and the inner
+# shuffle's attempt count could be dropped, and 4 mutants survived (#16).
+@pytest.mark.parametrize(
+    ("start", "end", "seed", "expected"),
+    [
+        # From the first base: start == 0 is inside the sequence.
+        (0, 12, 1, ShuffleResult("ACACGCGTGTTA" + SEQ[12:], True, 4)),
+        # To the last base: end == len(seq) is inside it (the span is half-open).
+        (17, 29, 0, ShuffleResult(SEQ[:17] + "TGCATACGCAGG", True, 1)),
+        # The whole sequence is the same draw as shuffling it directly.
+        (0, 29, 1, ShuffleResult("ACACGCGTGTTGTTAACATTAGGCGCACG", True, 3)),
+        # An inner shuffle that came back unchanged is reported unchanged, with
+        # the attempts it took, not dressed up as a knockout.
+        (0, 12, 3, ShuffleResult(SEQ, False, 3)),
+    ],
+    ids=["from-first-base", "to-last-base", "whole-sequence", "inner-unchanged"],
+)
+def test_knockout_span_is_pinned_at_both_ends(start, end, seed, expected):
+    assert len(SEQ) == 29
+    res = knockout_span(SEQ, start, end, seed=seed)
+    assert res == expected
+    # The scrambled span is exactly the inner shuffle of that slice, seed for seed.
+    inner = dinucleotide_shuffle(SEQ[start:end], seed)
+    assert res == ShuffleResult(
+        SEQ[:start] + inner.sequence + SEQ[end:], inner.changed, inner.attempts
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(-1, 12), (5, 30), (7, 7), (12, 5)],
+    ids=["before-the-start", "past-the-end", "empty", "reversed"],
+)
+def test_knockout_span_refuses_a_span_outside_the_sequence_by_its_bounds(start, end):
+    with pytest.raises(ValueError) as exc:
+        knockout_span(SEQ, start, end, seed=0)
+    assert str(exc.value) == f"span [{start}, {end}) is not inside a sequence of length 29"
+    # Positive control: the widest legal span, [0, 29), is accepted.
+    assert knockout_span(SEQ, 0, 29, seed=0) == dinucleotide_shuffle(SEQ, 0)
