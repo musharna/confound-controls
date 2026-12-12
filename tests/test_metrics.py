@@ -224,3 +224,20 @@ def test_an_interval_touching_chance_does_not_exclude_it():
     assert AurocCI(0.4, 0.3, _UP(0.5, 0)).excludes_chance
     assert verdict(AurocCI(0.4, 0.3, 0.5), anchor=0.9) == DRIVEN
     assert verdict(AurocCI(0.4, 0.3, _UP(0.5, 0)), anchor=0.9) == INVERTED
+
+
+def test_recovery_refuses_an_anchor_at_or_below_chance_with_the_whole_message():
+    for anchor in (0.5, 0.3):
+        with pytest.raises(ValueError) as exc:
+            recovery(0.8, anchor)
+        assert str(exc.value) == (
+            f"anchor must be above chance to divide by its signal; got {anchor}. "
+            "An anchor at or below 0.5 has no above-chance signal to recover, "
+            "so the ratio is a non-quantity, not a small number."
+        )
+    # Positive control: one ulp above chance is accepted, and the ratio is
+    # (auroc - 0.5) / (anchor - 0.5) on exact operands.
+    assert recovery(0.75, _UP(0.5, 1)) > 0
+    assert recovery(0.75, 1.0) == 0.5
+    assert recovery(0.25, 1.0) == -0.5
+    assert recovery(1.0, 0.75) == 2.0
