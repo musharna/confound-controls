@@ -38,6 +38,17 @@ class AurocCI:
     lo: float
     hi: float
 
+    def __post_init__(self) -> None:
+        # Any three numbers used to be accepted, and verdict classified them: a
+        # 0.45-0.60 interval with its bounds swapped read as INVERTED, and an
+        # all-NaN one -- no measurement at all -- as confound-driven (#16).
+        # `not lo <= hi` is also true when either bound is NaN.
+        if not self.lo <= self.hi or np.isnan(self.point):
+            raise ValueError(
+                f"AurocCI needs lo <= hi and no NaN; got "
+                f"point={self.point}, lo={self.lo}, hi={self.hi}"
+            )
+
     @property
     def excludes_chance(self) -> bool:
         return self.lo > 0.5 or self.hi < 0.5

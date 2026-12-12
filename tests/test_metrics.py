@@ -241,3 +241,43 @@ def test_recovery_refuses_an_anchor_at_or_below_chance_with_the_whole_message():
     assert recovery(0.75, 1.0) == 0.5
     assert recovery(0.25, 1.0) == -0.5
     assert recovery(1.0, 0.75) == 2.0
+
+
+# --- An interval that is not an interval (#16, found running down verdict's
+# `ci.hi < 0.5` survivor, which only an interval with lo > hi could observe).
+# AurocCI took any three numbers, and verdict classified them: a real
+# 0.45-0.60 interval passed with its bounds swapped read as INVERTED instead of
+# DRIVEN, and an all-NaN "interval" -- no measurement at all -- read as
+# confound-driven, the very report INCONCLUSIVE exists to prevent.
+
+
+@pytest.mark.parametrize(
+    ("point", "lo", "hi"),
+    [
+        (0.52, 0.60, 0.45),  # bounds swapped
+        (0.6, 0.98, 0.30),  # swapped, so a width test sees a negative width
+        (np.nan, np.nan, np.nan),
+        (0.8, np.nan, 0.9),
+        (0.8, 0.6, np.nan),
+        (np.nan, 0.6, 0.9),
+    ],
+    ids=["swapped", "swapped-wide", "all-nan", "nan-lo", "nan-hi", "nan-point"],
+)
+def test_an_interval_with_lo_above_hi_or_a_nan_is_refused(point, lo, hi):
+    with pytest.raises(ValueError) as exc:
+        AurocCI(point, lo, hi)
+    assert str(exc.value) == (
+        f"AurocCI needs lo <= hi and no NaN; got point={point}, lo={lo}, hi={hi}"
+    )
+    # Positive control: the same numbers as a well-formed interval are
+    # accepted and classified.
+    ok = AurocCI(0.52, 0.45, 0.60)
+    assert (ok.point, ok.lo, ok.hi) == (0.52, 0.45, 0.60)
+    assert verdict(ok, anchor=0.9) == DRIVEN
+
+
+def test_a_zero_width_interval_is_still_an_interval():
+    # lo == hi is what bootstrap_auroc returns when every resample agrees
+    # (see the (0, 0, 0) and (1, 1, 1) pins above); the check is lo <= hi.
+    assert AurocCI(1.0, 1.0, 1.0).excludes_chance
+    assert verdict(AurocCI(0.5, 0.5, 0.5), anchor=0.9) == DRIVEN

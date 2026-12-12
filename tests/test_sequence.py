@@ -718,3 +718,53 @@ def test_confirmation_is_strict_at_each_of_its_three_boundaries():
     assert confirm_knockout(_gd(0.3, 0.1, 0.5), _gd(0.4, 0.2, 0.6)) == NOT_CONFIRMED
     # The verdicts are the two module constants, spelled as published.
     assert (CONFIRMED, NOT_CONFIRMED) == ("confirmed", "not-confirmed")
+
+
+# GroupedDelta had the hole AurocCI had (#16): it took any three numbers, so a
+# real -0.10..0.40 interval passed with its bounds swapped excluded zero and
+# confirm_knockout CONFIRMED a knockout whose interval straddles zero.
+@pytest.mark.parametrize(
+    ("mean", "lo", "hi"),
+    [
+        (0.3, 0.40, -0.10),  # bounds swapped
+        (np.nan, np.nan, np.nan),
+        (0.3, np.nan, 0.5),
+        (0.3, 0.1, np.nan),
+        (np.nan, 0.1, 0.5),
+    ],
+    ids=["swapped", "all-nan", "nan-lo", "nan-hi", "nan-mean"],
+)
+def test_a_grouped_delta_with_lo_above_hi_or_a_nan_is_refused(mean, lo, hi):
+    with pytest.raises(ValueError) as exc:
+        GroupedDelta(mean, lo, hi, 12)
+    assert str(exc.value) == (
+        f"GroupedDelta needs lo <= hi and no NaN; got mean={mean}, lo={lo}, hi={hi}"
+    )
+    # Positive control: the same interval the right way round is accepted and
+    # is not confirmed, because it straddles zero.
+    ok = GroupedDelta(0.3, -0.10, 0.40, 12)
+    assert not ok.excludes_zero
+    assert confirm_knockout(ok, _gd(0.05, -0.05, 0.15)) == NOT_CONFIRMED
+    # A zero-width interval (every resample agreed) is still an interval.
+    assert GroupedDelta(0.75, 0.75, 0.75, 1).excludes_zero
+
+
+@pytest.mark.parametrize(
+    ("position", "bad"),
+    [(0, np.nan), (0, np.inf), (1, -np.inf), (1, np.nan)],
+    ids=["real-nan", "real-inf", "ko-minus-inf", "ko-nan"],
+)
+def test_non_finite_scores_are_refused_by_name(position, bad):
+    # Regression (#16): one inf score came back as GroupedDelta(inf, 4.84375,
+    # nan), which confirm_knockout CONFIRMED; one NaN came back all-NaN. The
+    # bootstrap of a non-finite delta is not an interval.
+    scores = [list(_REAL), list(_KO)]
+    scores[position][3] = bad
+    with pytest.raises(ValueError) as exc:
+        grouped_delta_ci(*scores, _FAMILY)
+    name = ("real", "ko")[position]
+    assert str(exc.value) == (
+        f"{name} has NaN or infinite values; the interval of a non-finite delta is not a measurement"
+    )
+    # Positive control: the same rows, finite, give the pinned interval.
+    assert grouped_delta_ci(_REAL, _KO, _FAMILY) == _PINNED
