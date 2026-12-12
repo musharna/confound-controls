@@ -256,3 +256,34 @@ def test_verdict_flags_a_reliably_inverted_interval():
     assert _verdict(AurocCI(point=0.42, lo=0.36, hi=0.48), anchor=0.9) == INVERTED
     # positive control: an interval ABOVE chance with the same width is PARTIAL
     assert _verdict(AurocCI(point=0.58, lo=0.52, hi=0.64), anchor=0.9) == PARTIAL
+
+
+# --- run_battery / battery_passes / format_battery, pinned whole (#16) ------
+#
+# The tests above check verdicts on data whose truth is known. These pin the
+# glue: every argument run_battery forwards, battery_passes on each mix of
+# verdicts, and format_battery's text character for character, on results
+# built by hand so that each flag is on or off by construction.
+
+
+def test_run_battery_is_evaluate_confound_per_entry_with_every_keyword_forwarded():
+    df, probs = _frame()
+    anchor = 0.93
+    spec = {"other": ["other"], "both": ("other", "gc")}
+    kw = {"bootstrap_n": 150, "seed": 7, "recovery_threshold": 0.9, "max_smd": None}
+    got = run_battery(df, probs, spec, anchor, **kw)
+    assert list(got) == ["other", "both"]
+    for name, cols in spec.items():
+        assert got[name] == evaluate_confound(df, probs, list(cols), anchor, name=name, **kw)
+        assert got[name].name == name
+    # The pin can tell: the defaults give another interval for the same entry.
+    assert got["other"].ci != evaluate_confound(df, probs, ["other"], anchor, max_smd=None).ci
+
+
+def test_run_battery_refuses_an_empty_spec_by_its_whole_message():
+    df, probs = _frame()
+    with pytest.raises(ValueError) as e:
+        run_battery(df, probs, {}, 0.9)
+    assert str(e.value) == "spec is empty; there is nothing to control for"
+    # Positive control: a one-entry spec runs.
+    assert set(run_battery(df, probs, {"other": ["other"]}, 0.9, bootstrap_n=100)) == {"other"}
