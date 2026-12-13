@@ -265,6 +265,16 @@ class GroupedDelta:
     hi: float
     n_groups: int
 
+    def __post_init__(self) -> None:
+        # As AurocCI (#16): a -0.10..0.40 interval with its bounds swapped
+        # excluded zero, and confirm_knockout confirmed it; so did an infinite
+        # mean, which satisfies lo <= hi (review, #42).
+        if not (np.isfinite([self.mean, self.lo, self.hi]).all() and self.lo <= self.hi):
+            raise ValueError(
+                f"GroupedDelta needs finite values with lo <= hi; got "
+                f"mean={self.mean}, lo={self.lo}, hi={self.hi}"
+            )
+
     @property
     def excludes_zero(self) -> bool:
         return self.lo > 0 or self.hi < 0
@@ -297,6 +307,14 @@ def grouped_delta_ci(
         raise ValueError(f"shapes differ: real={real.shape}, ko={ko.shape}, groups={groups.shape}")
     if real.size == 0:
         raise ValueError("no observations")
+    # One inf score came back as GroupedDelta(inf, 4.84375, nan), which
+    # confirm_knockout confirmed; one NaN came back all-NaN (#16).
+    for name, values in (("real", real), ("ko", ko)):
+        if not np.isfinite(values).all():
+            raise ValueError(
+                f"{name} has NaN or infinite values; "
+                f"the interval of a non-finite delta is not a measurement"
+            )
 
     d = real - ko
     uniq = np.unique(groups)

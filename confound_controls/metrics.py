@@ -38,6 +38,18 @@ class AurocCI:
     lo: float
     hi: float
 
+    def __post_init__(self) -> None:
+        # Any three numbers used to be accepted, and verdict classified them: a
+        # 0.45-0.60 interval with its bounds swapped read as INVERTED, and an
+        # all-NaN one -- no measurement at all -- as confound-driven (#16).
+        # An infinite value satisfies lo <= hi but is no more a measurement:
+        # AurocCI(inf, 0.6, 0.9) read as ROBUST (review, #42).
+        if not (np.isfinite([self.point, self.lo, self.hi]).all() and self.lo <= self.hi):
+            raise ValueError(
+                f"AurocCI needs finite values with lo <= hi; got "
+                f"point={self.point}, lo={self.lo}, hi={self.hi}"
+            )
+
     @property
     def excludes_chance(self) -> bool:
         return self.lo > 0.5 or self.hi < 0.5

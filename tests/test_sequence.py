@@ -634,3 +634,151 @@ def test_connectivity_counts_only_the_last_base_and_listed_vertices_as_reachable
     assert _connected_to_last("T", {"A": "C", "C": "T"}, verts) is True
     verts = _SweepCountingVerts(["A", "C"], cap=10)
     assert _connected_to_last("T", {"A": "C", "C": "N"}, verts) is False
+
+
+# dinucleotide_counts was only ever compared with itself (the shuffle's counts
+# against the input's), so a count that added 2, set 1, read three bases or ran
+# one step past the end changed both sides alike and 4 mutants survived (#16).
+# Its answers are pinned by hand here.
+def test_dinucleotide_counts_are_counted_by_hand():
+    # "AACGAAA": AA at 0, 4 and 5; AC, CG and GA once each. The repeated AA
+    # tells += 1 from = 1 or += 2; the run to the last pair tells a range one
+    # short; nothing shorter or longer than a pair is a key.
+    counts = dinucleotide_counts("AACGAAA")
+    assert counts == {"AA": 3, "AC": 1, "CG": 1, "GA": 1}
+    assert list(counts) == ["AA", "AC", "CG", "GA"]  # first-seen order
+    assert type(counts) is dict  # not the defaultdict it is built in
+    # A pair is the shortest input with a count; below that there is none.
+    assert dinucleotide_counts("AC") == {"AC": 1}
+    assert dinucleotide_counts("A") == {}
+    assert dinucleotide_counts("") == {}
+
+
+# knockout_span's tests used a span in the middle and matched its refusal on a
+# substring, so a span may not start at 0 or end at the last base and the inner
+# shuffle's attempt count could be dropped, and 4 mutants survived (#16).
+@pytest.mark.parametrize(
+    ("start", "end", "seed", "expected"),
+    [
+        # From the first base: start == 0 is inside the sequence.
+        (0, 12, 1, ShuffleResult("ACACGCGTGTTA" + SEQ[12:], True, 4)),
+        # To the last base: end == len(seq) is inside it (the span is half-open).
+        (17, 29, 0, ShuffleResult(SEQ[:17] + "TGCATACGCAGG", True, 1)),
+        # The whole sequence is the same draw as shuffling it directly.
+        (0, 29, 1, ShuffleResult("ACACGCGTGTTGTTAACATTAGGCGCACG", True, 3)),
+        # An inner shuffle that came back unchanged is reported unchanged, with
+        # the attempts it took, not dressed up as a knockout.
+        (0, 12, 3, ShuffleResult(SEQ, False, 3)),
+    ],
+    ids=["from-first-base", "to-last-base", "whole-sequence", "inner-unchanged"],
+)
+def test_knockout_span_is_pinned_at_both_ends(start, end, seed, expected):
+    assert len(SEQ) == 29
+    res = knockout_span(SEQ, start, end, seed=seed)
+    assert res == expected
+    # The scrambled span is exactly the inner shuffle of that slice, seed for seed.
+    inner = dinucleotide_shuffle(SEQ[start:end], seed)
+    assert res == ShuffleResult(
+        SEQ[:start] + inner.sequence + SEQ[end:], inner.changed, inner.attempts
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(-1, 12), (5, 30), (7, 7), (12, 5)],
+    ids=["before-the-start", "past-the-end", "empty", "reversed"],
+)
+def test_knockout_span_refuses_a_span_outside_the_sequence_by_its_bounds(start, end):
+    with pytest.raises(ValueError) as exc:
+        knockout_span(SEQ, start, end, seed=0)
+    assert str(exc.value) == f"span [{start}, {end}) is not inside a sequence of length 29"
+    # Positive control: the widest legal span, [0, 29), is accepted.
+    assert knockout_span(SEQ, 0, 29, seed=0) == dinucleotide_shuffle(SEQ, 0)
+
+
+# confirm_knockout's three clauses were tested well inside each one, so `>=`
+# for `>` in any of them survived (#16). Each strict inequality is tested at
+# its boundary, where it says no, and one float step past it, where it says yes.
+def test_confirmation_is_strict_at_each_of_its_three_boundaries():
+    control = _gd(0.05, -0.05, 0.15)
+    up = np.nextafter
+    # A pooled mean of exactly 0 is no drop, even with an interval above zero
+    # (a percentile interval need not contain its mean).
+    assert confirm_knockout(_gd(0.0, 0.01, 0.5), _gd(-0.1, -0.2, 0.0)) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(up(0.0, 1), 0.01, 0.5), _gd(-0.1, -0.2, 0.0)) == CONFIRMED
+    # An interval whose lower bound is exactly 0 touches zero.
+    assert confirm_knockout(_gd(0.3, 0.0, 0.5), control) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(0.3, up(0.0, 1), 0.5), control) == CONFIRMED
+    # A drop exactly equal to the control's is no larger than it.
+    assert confirm_knockout(_gd(0.3, 0.1, 0.5), _gd(0.3, 0.1, 0.5)) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(up(0.3, 1), 0.1, 0.5), _gd(0.3, 0.1, 0.5)) == CONFIRMED
+    # The clauses are joined by AND: each one false on its own is enough.
+    assert confirm_knockout(_gd(-0.3, 0.1, 0.5), _gd(-0.5, -0.6, -0.4)) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(0.3, -0.1, 0.5), control) == NOT_CONFIRMED
+    assert confirm_knockout(_gd(0.3, 0.1, 0.5), _gd(0.4, 0.2, 0.6)) == NOT_CONFIRMED
+    # The verdicts are the two module constants, spelled as published.
+    assert (CONFIRMED, NOT_CONFIRMED) == ("confirmed", "not-confirmed")
+
+
+# GroupedDelta had the hole AurocCI had (#16): it took any three numbers, so a
+# real -0.10..0.40 interval passed with its bounds swapped excluded zero and
+# confirm_knockout CONFIRMED a knockout whose interval straddles zero.
+@pytest.mark.parametrize(
+    ("mean", "lo", "hi"),
+    [
+        (0.3, 0.40, -0.10),  # bounds swapped
+        (np.nan, np.nan, np.nan),
+        (0.3, np.nan, 0.5),
+        (0.3, 0.1, np.nan),
+        (np.nan, 0.1, 0.5),
+        # Infinite values satisfy lo <= hi: GroupedDelta(inf, 0.1, 0.5) was
+        # CONFIRMED (review, #42).
+        (np.inf, 0.1, 0.5),
+        (0.3, 0.1, np.inf),
+        (0.3, -np.inf, 0.5),
+    ],
+    ids=[
+        "swapped",
+        "all-nan",
+        "nan-lo",
+        "nan-hi",
+        "nan-mean",
+        "inf-mean",
+        "inf-hi",
+        "minus-inf-lo",
+    ],
+)
+def test_a_grouped_delta_with_lo_above_hi_or_a_non_finite_value_is_refused(mean, lo, hi):
+    with pytest.raises(ValueError) as exc:
+        GroupedDelta(mean, lo, hi, 12)
+    assert str(exc.value) == (
+        f"GroupedDelta needs finite values with lo <= hi; got mean={mean}, lo={lo}, hi={hi}"
+    )
+    # Positive control: the same interval the right way round is accepted and
+    # is not confirmed, because it straddles zero.
+    ok = GroupedDelta(0.3, -0.10, 0.40, 12)
+    assert not ok.excludes_zero
+    assert confirm_knockout(ok, _gd(0.05, -0.05, 0.15)) == NOT_CONFIRMED
+    # A zero-width interval (every resample agreed) is still an interval.
+    assert GroupedDelta(0.75, 0.75, 0.75, 1).excludes_zero
+
+
+@pytest.mark.parametrize(
+    ("position", "bad"),
+    [(0, np.nan), (0, np.inf), (1, -np.inf), (1, np.nan)],
+    ids=["real-nan", "real-inf", "ko-minus-inf", "ko-nan"],
+)
+def test_non_finite_scores_are_refused_by_name(position, bad):
+    # Regression (#16): one inf score came back as GroupedDelta(inf, 4.84375,
+    # nan), which confirm_knockout CONFIRMED; one NaN came back all-NaN. The
+    # bootstrap of a non-finite delta is not an interval.
+    scores = [list(_REAL), list(_KO)]
+    scores[position][3] = bad
+    with pytest.raises(ValueError) as exc:
+        grouped_delta_ci(*scores, _FAMILY)
+    name = ("real", "ko")[position]
+    assert str(exc.value) == (
+        f"{name} has NaN or infinite values; the interval of a non-finite delta is not a measurement"
+    )
+    # Positive control: the same rows, finite, give the pinned interval.
+    assert grouped_delta_ci(_REAL, _KO, _FAMILY) == _PINNED

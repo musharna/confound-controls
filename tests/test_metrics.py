@@ -3,7 +3,17 @@
 import numpy as np
 import pytest
 
-from confound_controls import AurocCI, bootstrap_auroc
+from confound_controls import (
+    DRIVEN,
+    INCONCLUSIVE,
+    INVERTED,
+    PARTIAL,
+    ROBUST,
+    AurocCI,
+    bootstrap_auroc,
+    recovery,
+    verdict,
+)
 
 
 def _too_few(k, n, n_pos, n_neg):
@@ -147,3 +157,144 @@ def test_too_few_resamples_message_names_the_class_counts():
     assert ci.point == 0.5
     assert ci.lo == pytest.approx(0.05, abs=EXACT)
     assert ci.hi == 1.0
+
+
+# --- verdict and recovery (#16): their tests sat far from every threshold, so
+# `>=` for `>` at the width cap and the recovery threshold, and `hi + lo` for
+# `hi - lo`, survived. Each threshold is tested exactly at it and one float step
+# past it, on values whose arithmetic is exact.
+
+_UP = np.nextafter
+
+
+def test_recovery_exactly_at_the_default_threshold_is_robust():
+    # (0.85 - 0.5) / (1.0 - 0.5) is exactly 0.7 in float64, the default
+    # threshold; one ulp lower in the point is below it.
+    assert recovery(0.85, 1.0) == 0.7
+    assert recovery(_UP(0.85, 0), 1.0) < 0.7
+    ci = AurocCI(0.85, 0.6, 0.95)
+    assert verdict(ci, anchor=1.0) == ROBUST
+    assert verdict(ci, anchor=1.0, recovery_threshold=0.70) == ROBUST
+    below = AurocCI(_UP(0.85, 0), 0.6, 0.95)
+    assert verdict(below, anchor=1.0) == PARTIAL
+    # The threshold is the caller's: recovery 0.5 is PARTIAL by default, ROBUST at 0.5.
+    assert verdict(AurocCI(0.75, 0.6, 0.95), anchor=1.0) == PARTIAL
+    assert verdict(AurocCI(0.75, 0.6, 0.95), anchor=1.0, recovery_threshold=0.5) == ROBUST
+
+
+def test_an_interval_exactly_as_wide_as_the_cap_is_not_inconclusive():
+    # 0.75 - 0.25 is exactly 0.5. The cap refuses intervals WIDER than it.
+    at_cap = AurocCI(0.5, 0.25, 0.75)
+    assert verdict(at_cap, anchor=0.9, max_ci_width=0.5) == DRIVEN
+    assert verdict(at_cap, anchor=0.9, max_ci_width=_UP(0.5, 0)) == INCONCLUSIVE
+    # The width is hi - lo: a narrow interval far from 0 is not wide, however
+    # large hi + lo is.
+    narrow = AurocCI(0.58, 0.55, 0.6)
+    assert verdict(narrow, anchor=0.9, max_ci_width=0.5) == PARTIAL
+    # Off by default: the same wide interval with no cap is classified.
+    assert verdict(AurocCI(0.75, 0.30, 0.98), anchor=0.9) == DRIVEN
+
+
+def test_every_verdict_on_one_anchor():
+    # One anchor, one interval per outcome, each written out.
+    anchor = 0.9
+    assert verdict(AurocCI(0.85, 0.80, 0.90), anchor) == ROBUST
+    assert verdict(AurocCI(0.55, 0.45, 0.65), anchor) == DRIVEN
+    assert verdict(AurocCI(0.58, 0.52, 0.64), anchor) == PARTIAL
+    assert verdict(AurocCI(0.42, 0.36, 0.48), anchor) == INVERTED
+    assert verdict(AurocCI(0.55, 0.20, 0.90), anchor, max_ci_width=0.3) == INCONCLUSIVE
+    # Recovery alone does not make a result robust: a high point on an interval
+    # that straddles chance is confound-driven.
+    assert verdict(AurocCI(0.85, 0.45, 0.95), anchor) == DRIVEN
+    # The vocabulary, spelled as published.
+    assert (ROBUST, DRIVEN, PARTIAL, INCONCLUSIVE, INVERTED) == (
+        "confound-robust",
+        "confound-driven",
+        "partial",
+        "inconclusive",
+        "inverted",
+    )
+
+
+def test_an_interval_touching_chance_does_not_exclude_it():
+    # excludes_chance is strict on both sides: lo == 0.5 or hi == 0.5 touches it.
+    assert not AurocCI(0.6, 0.5, 0.7).excludes_chance
+    assert AurocCI(0.6, _UP(0.5, 1), 0.7).excludes_chance
+    assert not AurocCI(0.4, 0.3, 0.5).excludes_chance
+    assert AurocCI(0.4, 0.3, _UP(0.5, 0)).excludes_chance
+    assert verdict(AurocCI(0.4, 0.3, 0.5), anchor=0.9) == DRIVEN
+    assert verdict(AurocCI(0.4, 0.3, _UP(0.5, 0)), anchor=0.9) == INVERTED
+
+
+def test_recovery_refuses_an_anchor_at_or_below_chance_with_the_whole_message():
+    for anchor in (0.5, 0.3):
+        with pytest.raises(ValueError) as exc:
+            recovery(0.8, anchor)
+        assert str(exc.value) == (
+            f"anchor must be above chance to divide by its signal; got {anchor}. "
+            "An anchor at or below 0.5 has no above-chance signal to recover, "
+            "so the ratio is a non-quantity, not a small number."
+        )
+    # Positive control: one ulp above chance is accepted, and the ratio is
+    # (auroc - 0.5) / (anchor - 0.5) on exact operands.
+    assert recovery(0.75, _UP(0.5, 1)) > 0
+    assert recovery(0.75, 1.0) == 0.5
+    assert recovery(0.25, 1.0) == -0.5
+    assert recovery(1.0, 0.75) == 2.0
+
+
+# --- An interval that is not an interval (#16, found running down verdict's
+# `ci.hi < 0.5` survivor, which only an interval with lo > hi could observe).
+# AurocCI took any three numbers, and verdict classified them: a real
+# 0.45-0.60 interval passed with its bounds swapped read as INVERTED instead of
+# DRIVEN, and an all-NaN "interval" -- no measurement at all -- read as
+# confound-driven, the very report INCONCLUSIVE exists to prevent.
+
+
+@pytest.mark.parametrize(
+    ("point", "lo", "hi"),
+    [
+        (0.52, 0.60, 0.45),  # bounds swapped
+        (0.6, 0.98, 0.30),  # swapped, so a width test sees a negative width
+        (np.nan, np.nan, np.nan),
+        (0.8, np.nan, 0.9),
+        (0.8, 0.6, np.nan),
+        (np.nan, 0.6, 0.9),
+        # Infinite values satisfy lo <= hi, and read as the most confident
+        # verdict there is: AurocCI(inf, 0.6, 0.9) was ROBUST (review, #42).
+        (np.inf, 0.6, 0.9),
+        (0.7, 0.6, np.inf),
+        (0.7, -np.inf, 0.9),
+        (-np.inf, 0.6, 0.9),
+    ],
+    ids=[
+        "swapped",
+        "swapped-wide",
+        "all-nan",
+        "nan-lo",
+        "nan-hi",
+        "nan-point",
+        "inf-point",
+        "inf-hi",
+        "minus-inf-lo",
+        "minus-inf-point",
+    ],
+)
+def test_an_interval_with_lo_above_hi_or_a_non_finite_value_is_refused(point, lo, hi):
+    with pytest.raises(ValueError) as exc:
+        AurocCI(point, lo, hi)
+    assert str(exc.value) == (
+        f"AurocCI needs finite values with lo <= hi; got point={point}, lo={lo}, hi={hi}"
+    )
+    # Positive control: the same numbers as a well-formed interval are
+    # accepted and classified.
+    ok = AurocCI(0.52, 0.45, 0.60)
+    assert (ok.point, ok.lo, ok.hi) == (0.52, 0.45, 0.60)
+    assert verdict(ok, anchor=0.9) == DRIVEN
+
+
+def test_a_zero_width_interval_is_still_an_interval():
+    # lo == hi is what bootstrap_auroc returns when every resample agrees
+    # (see the (0, 0, 0) and (1, 1, 1) pins above); the check is lo <= hi.
+    assert AurocCI(1.0, 1.0, 1.0).excludes_chance
+    assert verdict(AurocCI(0.5, 0.5, 0.5), anchor=0.9) == DRIVEN

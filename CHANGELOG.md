@@ -6,6 +6,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `AurocCI` and `GroupedDelta` accepted any three numbers as an interval
+  (#16), and the verdicts built on them classified whatever they were given.
+  A real 0.45-0.60 AUROC interval passed with its bounds swapped read as
+  `inverted` instead of `confound-driven` (and slipped under any
+  `max_ci_width`, its width being negative); an all-NaN interval, which is no
+  measurement at all, read as `confound-driven`, and one with an infinite
+  point (`AurocCI(inf, 0.6, 0.9)`) as `confound-robust`; a knockout interval
+  of -0.10 to 0.40 passed swapped, or one with an infinite mean, was
+  `confirmed` by `confirm_knockout`. Both now raise a `ValueError` at
+  construction when `lo > hi` or any of the three values is NaN or infinite
+  (`AurocCI needs finite values with lo <= hi; got ...`). `grouped_delta_ci`
+  reached the same hole from its input: one `inf` score came back as
+  `GroupedDelta(inf, 4.84375, nan)`, which `confirm_knockout` confirmed, and
+  one NaN came back all-NaN; it now refuses NaN or infinite `real` or `ko` by
+  name (`real has NaN or infinite values; ...`) before resampling.
+  **Behaviour change** only for hand-built intervals with `lo > hi` or a
+  non-finite value, and for non-finite scores passed to `grouped_delta_ci`:
+  `bootstrap_auroc` already refused non-finite scores (scikit-learn does), a
+  zero-width interval (`lo == hi`) is still accepted, and so is a point
+  estimate outside its interval, which a percentile bootstrap can produce.
 - `standardized_mean_differences` and `balance_report` accepted complex
   confounds and compared only their real part (#16). Their
   `np.asarray(..., dtype=float)` cast drops the imaginary part with nothing
