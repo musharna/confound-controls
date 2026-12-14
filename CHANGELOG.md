@@ -45,6 +45,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   recovery needs a finite AUROC and anchor; got ...`. An anchor of `-inf`
   was already refused; it now gets this message instead of the
   above-chance one.
+- `propensity_logit`, and so `match_negatives(method="propensity")`,
+  standardised each confound by an SD computed from squared raw deviations:
+  the defect #33 fixed in `method="nearest"` only. A confound that varied
+  only below ~1e-162 squared to 0 and was dropped as constant, so every
+  sample got the same logit and every positive matched at distance 0; one
+  that varied above ~1e154 squared to inf, standardised to 0, and the fit was
+  refused as "the confounds separate positives from negatives (almost)
+  perfectly" when they overlapped. Both methods now share one
+  standardisation in power-of-two units, and the logit is the same bits
+  whatever power-of-two units the confounds are in. Inside the old working
+  range the standardised values, and so the logits, are unchanged.
 - `match_negatives(method="propensity")` and `propensity_logit` silently
   ignored any confound holding a NaN or an infinity (#39). The column's
   standard deviation came out NaN, the model dropped it as if it were
