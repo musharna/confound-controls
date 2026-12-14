@@ -118,6 +118,47 @@ def _require_finite(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
             )
 
 
+def _spread(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per-column mean, a power-of-two `scale`, and the SD in units of `scale`.
+
+    The standardised column is `(x - mu) / scale / sd`; `sd == 0` only when
+    every deviation is 0, i.e. the column is constant.
+
+    `scale` is the largest power of two at or below each column's largest
+    deviation from the mean (the next one up is inf for deviations from
+    2**1023). In the column's own units the SD squares every deviation, and a
+    square leaves the float range long before the deviation does: it is 0
+    below ~1e-162, so a column that varied only that little got sd == 0 and
+    was treated as constant, and inf above ~1e154, so a column that varied
+    that much dropped out; and an SD under the smallest float (~5e-324) is 0
+    however it is computed. In units of `scale` the largest deviation is in
+    [1, 2), so the SD is 0 only when every deviation is. A power of two
+    divides exactly, so where the squares were in range the standardised
+    values are the same bits as before.
+
+    Shared by both matchers: #33 fixed this in "nearest" only, and
+    propensity_logit went on dropping a confound that varied below ~1e-162 and
+    refusing one that varied above ~1e154 as perfectly separating.
+    """
+    mu = x.mean(0)
+    scale = np.ldexp(0.5, np.frexp(np.abs(x - mu).max(0))[1])
+    return mu, scale, (x / scale).std(0)
+
+
+def _require_confounds(n_confounds: int) -> None:
+    """Refuse (n, 0) confound arrays.
+
+    evaluate_confound refuses an empty column list (#36), but the matchers took
+    zero columns: "nearest" leaked the KD-tree's IndexError, and "propensity"
+    fitted an intercept-only model and matched every positive at distance 0 --
+    a complete, selective match on nothing.
+    """
+    if n_confounds == 0:
+        raise ValueError(
+            "pos_vecs and neg_vecs have no confound columns; there is nothing to match on"
+        )
+
+
 def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     """Logit of P(positive | confounds) for each positive and each negative.
 
@@ -147,9 +188,11 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     y = np.r_[np.ones(len(pos_vecs)), np.zeros(len(neg_vecs))]
     if not len(pos_vecs) or not len(neg_vecs):
         raise ValueError("a propensity model needs both positives and negatives")
-    mu, sd = x.mean(0), x.std(0)
+    _require_confounds(x.shape[1])
+    mu, scale, sd = _spread(x)
     keep = sd > 0  # a constant column carries no information and is collinear with the intercept
-    design = np.column_stack([np.ones(len(x)), (x[:, keep] - mu[keep]) / sd[keep]])
+    z = (x[:, keep] - mu[keep]) / scale[keep] / sd[keep]
+    design = np.column_stack([np.ones(len(x)), z])
     beta = np.zeros(design.shape[1])
     for _ in range(_NEWTON_MAX_ITER):
         eta = design @ beta
@@ -223,6 +266,7 @@ def match_negatives(
             f"confound count differs: positives have {pos_vecs.shape[1]}, "
             f"negatives have {neg_vecs.shape[1]}"
         )
+    _require_confounds(pos_vecs.shape[1])
     if len(neg_ids) != neg_vecs.shape[0]:
         raise ValueError(
             f"neg_ids has {len(neg_ids)} entries but neg_vecs has {neg_vecs.shape[0]} rows"
@@ -248,22 +292,9 @@ def match_negatives(
             # together -- the scale MatchIt's `std.caliper` uses.
             limit = float(caliper * np.r_[pos_logit, neg_logit].std(ddof=1))
     else:
-        allv = np.vstack([pos_vecs, neg_vecs])
-        mu = allv.mean(0)
-        # Standardise in units of `scale`, the largest power of two at or below
-        # each column's largest deviation from the mean (the next one up is inf
-        # for deviations from 2**1023), not in the column's own units. There the
-        # SD squares every deviation, and a square leaves the float range long
-        # before the deviation does: it is 0 below ~1e-162, so a column that
-        # varied only that little got sd == 0 and was matched as if constant,
-        # and inf above ~1e154, so a column that varied that much dropped out;
-        # and an SD under the smallest float (~5e-324) is 0 however it is
-        # computed. In units of `scale` the largest deviation is in [1, 2), so
-        # the SD is 0 only when every deviation is. A power of two divides
-        # exactly, so where the squares were in range the SD is the same as
-        # before, only expressed in units of `scale`.
-        scale = np.ldexp(0.5, np.frexp(np.abs(allv - mu).max(0))[1])
-        sd = (allv / scale).std(0)
+        # Standardised in units of a power of two, not the column's own: see
+        # _spread for the SDs that squaring raw deviations lost (#16).
+        mu, scale, sd = _spread(np.vstack([pos_vecs, neg_vecs]))
         # A confound that is constant across every sample carries no information;
         # dividing by its zero spread would produce nan distances and match at
         # random, which looks exactly like a successful match.

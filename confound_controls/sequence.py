@@ -36,6 +36,8 @@ unchanged, including the determinism fix its author found the hard way -- see
 
 from __future__ import annotations
 
+import numbers
+import operator
 import random
 from collections import defaultdict
 from dataclasses import dataclass
@@ -129,6 +131,20 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
         return ShuffleResult(seq, False, 0)
 
     rng = random.Random(seed)
+    # Each failed attempt reseeds from `base + 7919 * k`, the source's rule. It
+    # added to the seed itself, so a str, bytes, bytearray or None seed, which
+    # random.Random takes, passed the first attempt and broke the first retry
+    # with Python's own TypeError. Such a seed is made a number once, here, by
+    # random.Random itself; a number seed is used as it is, so it shuffles
+    # exactly as before. That includes a numpy integer, which Python 3.10's
+    # random.Random takes (review, #44); it is added to as a Python int, since
+    # in its own type `np.uint8(3) + 7919` overflows.
+    if isinstance(seed, numbers.Integral):
+        base = operator.index(seed)
+    elif isinstance(seed, numbers.Number):
+        base = seed
+    else:
+        base = random.Random(seed).getrandbits(64)
     last = seq[-1]
     graph = defaultdict(list)
     for i in range(len(seq) - 1):
@@ -146,7 +162,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
                 break
             last_edges[v] = rng.choice(graph[v])
         if not ok or not _connected_to_last(last, last_edges, verts):
-            rng = random.Random(seed + 7919 * (attempt + 1))
+            rng = random.Random(base + 7919 * (attempt + 1))
             continue
 
         edges = {v: list(succ) for v, succ in graph.items()}
@@ -170,7 +186,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
         out = "".join(result)
         if ok and dinucleotide_counts(out) == dinucleotide_counts(seq):
             return ShuffleResult(out, out != seq, attempt + 1)
-        rng = random.Random(seed + 7919 * (attempt + 1))
+        rng = random.Random(base + 7919 * (attempt + 1))
 
     # The source returned `seq` here silently. It is still the only
     # count-preserving answer available -- but it is reported, not disguised.

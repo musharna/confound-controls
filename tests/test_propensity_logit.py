@@ -73,8 +73,27 @@ def test_a_binary_confound_gets_the_log_odds_of_each_level():
 
 @pytest.mark.parametrize(
     "scale, shift",
-    [(2.0**-20, 0.0), (2.0**20, 0.0), (1.0, 2.0**30), (1.0, -(2.0**30))],
-    ids=["micro-units", "mega-units", "far-origin", "far-negative-origin"],
+    [
+        (2.0**-20, 0.0),
+        (2.0**20, 0.0),
+        (1.0, 2.0**30),
+        (1.0, -(2.0**30)),
+        # Regression: the SD squared each raw deviation, as match_negatives'
+        # did before #33. Deviations of ~2**-1000 square to 0, so both
+        # confounds were dropped as constant and every sample got the same
+        # logit; deviations of ~2**1000 square to inf, so both standardised to
+        # 0, the Hessian was singular, and the fit was refused as separated.
+        (2.0**-1000, 0.0),
+        (2.0**1000, 0.0),
+    ],
+    ids=[
+        "micro-units",
+        "mega-units",
+        "far-origin",
+        "far-negative-origin",
+        "squares-underflow",
+        "squares-overflow",
+    ],
 )
 def test_the_logit_does_not_depend_on_the_units_or_origin_of_the_confounds(scale, shift):
     # The design is standardised, so rescaling or shifting a confound cannot
@@ -234,3 +253,16 @@ def test_a_non_finite_confound_is_refused_not_dropped_as_constant(name, bad):
     )
     with pytest.raises(ValueError, match=_whole(message)):
         propensity_logit(**args)
+
+
+def test_no_confound_columns_is_refused_by_name():
+    # Regression: (n, 0) groups fitted an intercept-only model and returned one
+    # logit for every sample, which match_negatives then matched at distance 0.
+    with pytest.raises(ValueError) as exc:
+        propensity_logit(np.zeros((2, 0)), np.zeros((3, 0)))
+    assert str(exc.value) == (
+        "pos_vecs and neg_vecs have no confound columns; there is nothing to match on"
+    )
+    # Positive control: one overlapping confound fits.
+    pos_logit, neg_logit = propensity_logit([[0.0], [1.0], [2.0]], [[0.5], [1.5], [-1.0]])
+    assert pos_logit.shape == (3,) and neg_logit.shape == (3,)

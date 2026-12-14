@@ -391,3 +391,31 @@ def test_a_nan_max_ci_width_is_refused_not_ignored():
     with pytest.raises(ValueError) as exc:
         verdict(wide, 0.9, max_ci_width=np.nan)
     assert str(exc.value) == _NAN_THRESHOLD.format("max_ci_width")
+
+
+# --- A non-finite anchor or AUROC, as #44's fuzz found it. A NaN anchor is what
+# recent scikit-learn's roc_auc_score returns for single-class labels, so it is
+# a value a caller can hold without noticing; verdict(AurocCI(0.9, 0.85, 0.95),
+# anchor=nan) said "partial". An infinite anchor gave recovery 0.0, so a result
+# could never be robust. The fail-loud audit (#45) refuses both with one check
+# per argument; this pins it in every pair of slots the fuzz reached.
+_NAN, _INF = float("nan"), float("inf")
+
+
+@pytest.mark.parametrize(
+    ("auroc", "anchor"),
+    [(0.8, _NAN), (0.8, _INF), (0.8, -_INF), (_NAN, 0.7), (_INF, 0.7), (-_INF, 0.7)],
+)
+def test_recovery_refuses_a_non_finite_auroc_or_anchor_with_the_whole_message(auroc, anchor):
+    named, bad = ("auroc", auroc) if not np.isfinite(auroc) else ("anchor", anchor)
+    with pytest.raises(ValueError) as exc:
+        recovery(auroc, anchor)
+    assert str(exc.value) == f"{named} " + _NOT_AN_AUROC.format(bad)
+    if np.isfinite(auroc):
+        # Regression: verdict scored against the non-measurement.
+        with pytest.raises(ValueError) as exc:
+            verdict(AurocCI(0.9, 0.85, 0.95), anchor)
+        assert str(exc.value) == "anchor " + _NOT_AN_AUROC.format(anchor)
+    # Positive control: finite values in the same slots still divide.
+    assert recovery(0.75, 1.0) == 0.5
+    assert verdict(AurocCI(0.9, 0.85, 0.95), 0.9) == ROBUST

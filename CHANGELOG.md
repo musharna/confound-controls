@@ -6,6 +6,61 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
+  crashed with Python's own `TypeError` (`can only concatenate str (not
+  "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
+  the first attempt failed. `random.Random` takes these (a `bytearray` from
+  Python 3.11), so the first attempt ran; the retry then added an integer to
+  the seed. Such a seed is now
+  turned into an integer by `random.Random` once, up front, and the retries
+  work. A number seed retries exactly as before, so every existing int or
+  float result is unchanged; a `str` seed that never needed a retry is
+  unchanged too. On Python 3.10, whose `random.Random` also takes a numpy
+  integer, one shuffles exactly as the same Python int, as before, and a
+  narrow one such as `np.uint8(3)` no longer crashes the retry with
+  `OverflowError: Python integer 7919 out of bounds for uint8`.
+- Confound arrays with no columns, shape `(n, 0)`, are refused by
+  `match_negatives`, `propensity_logit`, `standardized_mean_differences` and
+  `balance_report` with a `ValueError` (`pos_vecs and neg_vecs have no
+  confound columns; there is nothing to match on`). `evaluate_confound`
+  already refused an empty column list, but the functions it calls did not:
+  `match_negatives(method="nearest")` leaked scipy's `IndexError: Out of
+  bounds on buffer access`, `method="propensity"` matched every positive at
+  distance 0 on an intercept-only model (a complete, selective match on
+  nothing), and `balance_report` returned a `BalanceReport` whose
+  `.balanced()`, `.format()` and `.worst_column` raised numpy's own errors.
+  **Behaviour change** for the propensity method and `balance_report`, which
+  used to return a result here.
+- `assert_ablation_changed_input` crashed when one input was float or complex
+  and the other was not numeric: beside an object array (the same floats from
+  a mixed-type DataFrame's `.to_numpy()`) it leaked numpy's `TypeError:
+  ufunc 'isfinite' not supported for the input types`, and beside a `str` or
+  datetime array a `DTypePromotionError`. The tolerant comparison now runs
+  only when both inputs are numeric; any other pair is compared exactly, with
+  a NaN on both sides counted as equal. So the same floats in an object array
+  are refused as identical, and a `str` or datetime partner is a change.
+- `recovery`, and so `verdict` and `evaluate_confound`, accepted a NaN or
+  infinite anchor: the chance guard `anchor <= 0.5` is False for NaN. A NaN
+  anchor, which is what recent scikit-learn's `roc_auc_score` returns when
+  the labels hold a single class, gave `recovery` = nan and a confident
+  verdict (`verdict(AurocCI(0.9, 0.85, 0.95), anchor=nan)` said `partial`),
+  and an infinite anchor made every recovery 0, so no result could be
+  robust. Found by #44's fuzz pass and fixed by the same check as the
+  anchor entry below (#45): a NaN or infinite `auroc` or `anchor` raises
+  `ValueError: anchor must be an AUROC, a finite number in [0, 1]; got
+  nan. ...`. An anchor of `-inf` was already refused; it now gets this
+  message instead of the above-chance one.
+- `propensity_logit`, and so `match_negatives(method="propensity")`,
+  standardised each confound by an SD computed from squared raw deviations:
+  the defect #33 fixed in `method="nearest"` only. A confound that varied
+  only below ~1e-162 squared to 0 and was dropped as constant, so every
+  sample got the same logit and every positive matched at distance 0; one
+  that varied above ~1e154 squared to inf, standardised to 0, and the fit was
+  refused as "the confounds separate positives from negatives (almost)
+  perfectly" when they overlapped. Both methods now share one
+  standardisation in power-of-two units, and the logit is the same bits
+  whatever power-of-two units the confounds are in. Inside the old working
+  range the standardised values, and so the logits, are unchanged.
 - A NaN, infinite or out-of-range anchor no longer produces a verdict.
   `recovery` checked only `anchor <= 0.5`, which is False for NaN, so a NaN
   anchor gave recovery NaN and `verdict` (and so `evaluate_confound`)

@@ -108,7 +108,8 @@ def recovery(auroc: float, anchor: float) -> float:
     -- NaN, an infinity, a value outside [0, 1] -- in either argument.
     """
     # `anchor <= 0.5` is False for NaN, so a NaN anchor -- a baseline whose own
-    # computation failed -- gave recovery NaN, and verdict, whose `>=` is False
+    # computation failed, as recent scikit-learn's roc_auc_score does on
+    # single-class labels -- gave recovery NaN, and verdict, whose `>=` is False
     # for NaN too, classified the interval as if no recovery bar existed: a
     # confident "partial". An anchor passed as a percentage (62.9 for 0.629)
     # shrank every recovery a hundredfold, the same way, without a word.
