@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import operator
 
+import numpy as np
+
 
 def as_index(value, name: str) -> int:
     """`value` as a Python int, or a TypeError that names `name`.
@@ -43,3 +45,19 @@ def require_threshold(value, name: str):
             f"decide every result the same way without saying so"
         )
     return value
+
+
+def refuse_complex(values, name: str) -> None:
+    """A ValueError that names `name` if `values` holds any complex number.
+
+    For every argument about to be cast with `dtype=float`. The cast keeps only
+    the real part, and numpy merely warns, so a result came back computed on
+    numbers the caller never passed. The dtype is not enough: an object array
+    (a DataFrame with a bool column beside a numeric one, say) can hold numpy
+    complex scalars, which the cast truncates just the same, so each cell of
+    an object array is looked at. Python's own `complex` in an object array
+    made the cast raise a TypeError that named neither argument nor function.
+    """
+    cells = np.asarray(values)
+    if np.iscomplexobj(cells) or (cells.dtype == object and any(map(np.iscomplexobj, cells.flat))):
+        raise ValueError(f"{name} is complex; casting it to float would drop the imaginary part")
