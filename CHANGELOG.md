@@ -9,8 +9,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
-  the first attempt failed. `random.Random` takes all of these, so the first
-  attempt ran; the retry then added an integer to the seed. Such a seed is now
+  the first attempt failed. `random.Random` takes these (a `bytearray` from
+  Python 3.11), so the first attempt ran; the retry then added an integer to
+  the seed. Such a seed is now
   turned into an integer by `random.Random` once, up front, and the retries
   work. A number seed retries exactly as before, so every existing int or
   float result is unchanged; a `str` seed that never needed a retry is

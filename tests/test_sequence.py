@@ -927,8 +927,23 @@ def test_grouped_delta_ci_refuses_a_non_positive_resample_count(n):
 _NEEDS_A_RETRY = "AGACACCCGCAACACCGAGCT"
 
 
+def _random_takes(seed) -> bool:
+    try:
+        random.Random(seed)
+    except TypeError:
+        return False
+    return True
+
+
 @pytest.mark.parametrize("seed", ["x", b"x", bytearray(b"x"), None], ids=repr)
 def test_a_seed_random_accepts_survives_the_retry(seed):
+    if not _random_takes(seed):
+        # Python 3.10's random.Random hashes a bytearray and refuses it; 3.11+
+        # takes it. Which seeds work is the PRNG's call, so this one is left
+        # to it, and the shuffle refuses it with the PRNG's own error.
+        with pytest.raises(TypeError, match="unhashable type: 'bytearray'"):
+            dinucleotide_shuffle(_NEEDS_A_RETRY, seed)
+        return
     # Regression: TypeError from `seed + 7919 * (attempt + 1)`.
     out = dinucleotide_shuffle(_NEEDS_A_RETRY, seed)
     assert dinucleotide_counts(out.sequence) == dinucleotide_counts(_NEEDS_A_RETRY)

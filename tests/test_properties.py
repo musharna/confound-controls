@@ -109,13 +109,25 @@ _WIDE = st.one_of(
 )
 _NON_FINITE = st.sampled_from([float("nan"), float("inf"), float("-inf")])
 _ANY_FLOAT = st.one_of(_WIDE, _NON_FINITE)
+
+
+def _random_takes(seed) -> bool:
+    try:
+        random.Random(seed)
+    except TypeError:
+        return False
+    return True
+
+
+# Every seed type this Python's random.Random takes. Which those are is the
+# PRNG's call (#39): 3.10 refuses a bytearray, 3.11+ takes it.
 _SEEDS = st.one_of(
     st.integers(-(2**40), 2**40),
     st.floats(-1e6, 1e6, allow_nan=False),
     st.text(max_size=4),
     st.binary(max_size=4),
     st.binary(max_size=4).map(bytearray),
-)
+).filter(_random_takes)
 
 
 @st.composite
