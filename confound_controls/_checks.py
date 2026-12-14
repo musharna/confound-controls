@@ -27,3 +27,19 @@ def as_index(value, name: str) -> int:
             f"{name} must be an integer, got {type(value).__name__} {value!r}; "
             f"positions and counts are not rounded or truncated"
         ) from None
+
+
+def require_threshold(value, name: str):
+    """`value`, or a ValueError that names `name` if it is NaN.
+
+    For every threshold a result is compared against. Every comparison with
+    NaN is False, so a NaN threshold did not fail: it decided every result the
+    same way, silently -- a NaN `recovery_threshold` made nothing robust, a NaN
+    `max_ci_width` made nothing inconclusive.
+    """
+    if value != value:  # noqa: PLR0124 - only NaN is unequal to itself
+        raise ValueError(
+            f"{name} is NaN; every comparison with NaN is False, so it would "
+            f"decide every result the same way without saying so"
+        )
+    return value
