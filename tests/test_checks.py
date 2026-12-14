@@ -31,7 +31,6 @@ def _refusal(name, value):
         Decimal(2),
         np.array([2]),
         np.array(2.0),
-        np.True_,
         2 + 0j,
     ],
     ids=[
@@ -46,11 +45,14 @@ def _refusal(name, value):
         "whole-Decimal",
         "1-element-array",
         "0-d-float-array",
-        "np.bool",
         "complex",
     ],
 )
 def test_a_non_integer_is_refused_by_name_and_never_rounded(value):
+    # Only values every supported numpy refuses. np.bool_ is not among them:
+    # numpy 2.2 (the lock's pick for Python 3.10) still gives it a deprecated
+    # __index__, later versions do not, and as_index defers to operator.index
+    # on whichever numpy is installed, as a slice does.
     # Called directly with values no caller in the package passes on purpose:
     # whole-number floats, Fractions and Decimals are refused, not rounded, and
     # the message names the argument it was given, not a fixed one.
