@@ -32,7 +32,7 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from ._checks import as_index
+from ._checks import as_index, require_threshold
 
 # What survived the ablation.
 STRUCTURE_DEPENDENT = "structure-dependent"  # ablation collapsed it to chance
@@ -133,6 +133,10 @@ def ablation_control(
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    # `(d_hi - d_lo) > nan` is False, so a NaN cap classified an interval of
+    # any width as if the caller had not asked for one, and nothing said so.
+    if max_ci_width is not None:
+        require_threshold(max_ci_width, "max_ci_width")
 
     real_auc = roc_auc_score(y, p_real)
     abl_auc = roc_auc_score(y, p_ablated)

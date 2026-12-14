@@ -6,6 +6,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- A NaN, infinite or out-of-range anchor no longer produces a verdict.
+  `recovery` checked only `anchor <= 0.5`, which is False for NaN, so a NaN
+  anchor gave recovery NaN and `verdict` (and so `evaluate_confound`)
+  returned `partial` for an interval that is `confound-robust` against the
+  real anchor; an anchor given as a percentage (`62.9` for `0.629`) shrank
+  recovery a hundredfold to the same `partial`. `recovery` now raises
+  `ValueError: anchor must be an AUROC, a finite number in [0, 1]; got
+  62.9. ...`, and the same for its `auroc` argument. **Behaviour change**:
+  an anchor or AUROC that is NaN, infinite, below 0 or above 1 now raises
+  (one below 0 already raised, with the "at or below chance" message).
+- A NaN threshold is refused by name instead of deciding every result the
+  same way: `recovery_threshold` and `max_ci_width` of `verdict`,
+  `max_ci_width` of `ablation_control`, `paired_delta_auroc` and
+  `incremental_validity`, `max_smd` of `evaluate_confound`, and `threshold`
+  of `BalanceReport.balanced` / `require_balanced`. Every comparison with
+  NaN is False, so a NaN `recovery_threshold` made nothing robust, a NaN
+  `max_ci_width` silently turned the width cap off, and a NaN `max_smd`
+  raised "the matched set is still confounded" over a balanced match.
+  **Behaviour change**: these calls now raise `ValueError: max_ci_width is
+  NaN; ...`.
+- `match_negatives`, `incremental_validity` and `grouped_delta_ci` asked only
+  an argument's dtype whether it was complex, so an object array holding
+  numpy complex scalars (what `DataFrame.to_numpy()` gives for a complex
+  column beside a bool one) was cast to its real part with only a
+  `ComplexWarning`, and one holding Python `complex` leaked the cast's bare
+  `TypeError`. They now look at each cell, as `propensity_logit` and
+  `balance_report` already did, and raise `ValueError: pos_vecs is complex;
+  casting it to float would drop the imaginary part`.
+- `evaluate_confound` (and so `run_battery`) silently left out every row
+  whose label was neither 0 nor 1 -- NaN, 2, -1 -- from both the match and
+  the evaluation. It now raises `ValueError: gc: 3 row(s) of 'label' are
+  neither 0 nor 1 (e.g. [nan]). ...`. **Behaviour change**: a frame with
+  unlabelled or extra-class rows must have them dropped first. 0/1 labels
+  stored as bool, float, any integer type or pandas' nullable `Int64` are
+  accepted as before.
 - `match_negatives(method="propensity")` and `propensity_logit` silently
   ignored any confound holding a NaN or an infinity (#39). The column's
   standard deviation came out NaN, the model dropped it as if it were

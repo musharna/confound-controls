@@ -325,3 +325,69 @@ def test_a_zero_width_interval_is_still_an_interval():
     # (see the (0, 0, 0) and (1, 1, 1) pins above); the check is lo <= hi.
     assert AurocCI(1.0, 1.0, 1.0).excludes_chance
     assert verdict(AurocCI(0.5, 0.5, 0.5), anchor=0.9) == DRIVEN
+
+
+# --- An anchor or a threshold that is not a number decided the verdict -------
+# (fail-loud audit). `anchor <= 0.5` and `recovery >= recovery_threshold` are
+# both False for NaN, so a NaN anchor came back as recovery NaN and verdict
+# PARTIAL on an interval that is ROBUST against the real anchor; a percentage
+# anchor (62.9 for 0.629) shrank recovery a hundredfold to the same PARTIAL; a
+# NaN max_ci_width turned the width cap off without a word.
+
+_NOT_AN_AUROC = (
+    "must be an AUROC, a finite number in [0, 1]; got {}. Recovery is a ratio "
+    "of distances from chance, so NaN, an infinity or a percentage would "
+    "rescale every verdict silently."
+)
+
+
+@pytest.mark.parametrize(
+    "bad", [np.nan, np.inf, -np.inf, 62.9, np.nextafter(1.0, 2.0), -0.25], ids=str
+)
+def test_an_anchor_that_is_not_an_auroc_is_refused_not_classified(bad):
+    ci = AurocCI(0.62, 0.58, 0.66)
+    # Positive control: against the real anchor this interval is robust.
+    assert recovery(0.62, 0.629) == pytest.approx(0.12 / 0.129)
+    assert verdict(ci, 0.629) == ROBUST
+    # Exactly 1.0 is an AUROC; one ulp above it is not.
+    assert recovery(0.75, 1.0) == 0.5
+    for call in (lambda: recovery(0.62, bad), lambda: verdict(ci, bad)):
+        with pytest.raises(ValueError) as exc:
+            call()
+        assert str(exc.value) == "anchor " + _NOT_AN_AUROC.format(bad)
+
+
+@pytest.mark.parametrize(
+    "bad", [np.nan, np.inf, -np.inf, np.nextafter(1.0, 2.0), np.nextafter(0.0, -1.0)], ids=str
+)
+def test_recovery_refuses_an_auroc_that_is_not_one(bad):
+    # Positive control: both ends of [0, 1] are AUROCs.
+    assert recovery(0.0, 0.75) == -2.0
+    assert recovery(1.0, 0.75) == 2.0
+    with pytest.raises(ValueError) as exc:
+        recovery(bad, 0.75)
+    assert str(exc.value) == "auroc " + _NOT_AN_AUROC.format(bad)
+
+
+_NAN_THRESHOLD = (
+    "{} is NaN; every comparison with NaN is False, so it would decide every "
+    "result the same way without saying so"
+)
+
+
+def test_a_nan_recovery_threshold_is_refused_not_compared():
+    ci = AurocCI(0.85, 0.80, 0.90)
+    assert verdict(ci, 0.9, recovery_threshold=0.7) == ROBUST  # positive control
+    with pytest.raises(ValueError) as exc:
+        verdict(ci, 0.9, recovery_threshold=np.nan)
+    assert str(exc.value) == _NAN_THRESHOLD.format("recovery_threshold")
+
+
+def test_a_nan_max_ci_width_is_refused_not_ignored():
+    wide = AurocCI(0.55, 0.20, 0.90)
+    # Positive control: a real cap marks it inconclusive, and None turns it off.
+    assert verdict(wide, 0.9, max_ci_width=0.3) == INCONCLUSIVE
+    assert verdict(wide, 0.9, max_ci_width=None) == DRIVEN
+    with pytest.raises(ValueError) as exc:
+        verdict(wide, 0.9, max_ci_width=np.nan)
+    assert str(exc.value) == _NAN_THRESHOLD.format("max_ci_width")

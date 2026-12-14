@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
+from ._checks import refuse_complex
+
 
 @dataclass(frozen=True)
 class MatchResult:
@@ -135,19 +137,9 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     """
     # The float cast below keeps only the real part of complex input, and numpy
     # merely warns, so the model was fitted to numbers the caller never passed:
-    # an imaginary part that separated the classes went unseen. Refuse it here,
-    # before the cast, by name, in incremental_validity's words. The dtype is
-    # not enough: an object array (a DataFrame with a bool column and an object
-    # one, say) can hold numpy complex scalars, which the cast truncates just
-    # the same, so each cell of an object array is looked at.
-    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
-        cells = np.asarray(values)
-        if np.iscomplexobj(cells) or (
-            cells.dtype == object and any(map(np.iscomplexobj, cells.flat))
-        ):
-            raise ValueError(
-                f"{name} is complex; casting it to float would drop the imaginary part"
-            )
+    # an imaginary part that separated the classes went unseen.
+    refuse_complex(pos_vecs, "pos_vecs")
+    refuse_complex(neg_vecs, "neg_vecs")
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
     _require_finite(pos_vecs, neg_vecs)
@@ -215,12 +207,10 @@ def match_negatives(
     """
     # The float casts below keep only the real part of complex input, and numpy
     # merely warns, so the match was made on numbers the caller never passed.
-    # Refuse it here, before the cast, by name, as incremental_validity does.
-    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
-        if np.iscomplexobj(values):
-            raise ValueError(
-                f"{name} is complex; casting it to float would drop the imaginary part"
-            )
+    # Asking only the dtype let an object array of complex cells through to
+    # the cast: a match made on the real parts, with a ComplexWarning each.
+    refuse_complex(pos_vecs, "pos_vecs")
+    refuse_complex(neg_vecs, "neg_vecs")
 
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
