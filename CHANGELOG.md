@@ -15,6 +15,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   work. A number seed retries exactly as before, so every existing int or
   float result is unchanged; a `str` seed that never needed a retry is
   unchanged too.
+- Confound arrays with no columns, shape `(n, 0)`, are refused by
+  `match_negatives`, `propensity_logit`, `standardized_mean_differences` and
+  `balance_report` with a `ValueError` (`pos_vecs and neg_vecs have no
+  confound columns; there is nothing to match on`). `evaluate_confound`
+  already refused an empty column list, but the functions it calls did not:
+  `match_negatives(method="nearest")` leaked scipy's `IndexError: Out of
+  bounds on buffer access`, `method="propensity"` matched every positive at
+  distance 0 on an intercept-only model (a complete, selective match on
+  nothing), and `balance_report` returned a `BalanceReport` whose
+  `.balanced()`, `.format()` and `.worst_column` raised numpy's own errors.
+  **Behaviour change** for the propensity method and `balance_report`, which
+  used to return a result here.
 - `match_negatives(method="propensity")` and `propensity_logit` silently
   ignored any confound holding a NaN or an infinity (#39). The column's
   standard deviation came out NaN, the model dropped it as if it were

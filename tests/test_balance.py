@@ -621,3 +621,27 @@ def test_no_spread_gives_signed_infinity_or_zero():
     assert standardized_mean_differences(
         np.full((3, 1), 7.0), np.full((2, 1), 5.0), reference=ref
     ) == [2.0]
+
+
+# --- No confound columns. (n, 0) groups passed every shape check: the SMDs
+# came back [] and balance_report built a BalanceReport whose every summary
+# leaked numpy's own ValueError ("zero-size array to reduction operation
+# maximum which has no identity" from .balanced(), "max() iterable argument is
+# empty" from .format()), naming neither the report nor the empty input.
+def test_no_confound_columns_is_refused_where_the_groups_are_read():
+    none = np.zeros((2, 0)), np.zeros((3, 0))
+    with pytest.raises(ValueError) as exc:
+        standardized_mean_differences(*none)
+    assert str(exc.value) == "no confound columns; there is nothing to balance"
+    with pytest.raises(ValueError) as exc:
+        balance_report(*none, *none)
+    assert str(exc.value) == "unmatched: no confound columns; there is nothing to balance"
+    with pytest.raises(ValueError) as exc:
+        standardized_mean_differences(np.ones((2, 1)), np.ones((3, 1)), reference=none)
+    assert str(exc.value) == "reference: no confound columns; there is nothing to balance"
+    # Positive control: one confound gives a report every summary can read.
+    one = np.array([[0.0], [1.0]]), np.array([[0.0], [2.0], [4.0]])
+    report = balance_report(*one, *one)
+    assert report.columns == ["x0"]
+    assert report.balanced(threshold=10.0) is True
+    assert "x0" in report.format()

@@ -116,6 +116,20 @@ def _require_finite(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
             )
 
 
+def _require_confounds(n_confounds: int) -> None:
+    """Refuse (n, 0) confound arrays.
+
+    evaluate_confound refuses an empty column list (#36), but the matchers took
+    zero columns: "nearest" leaked the KD-tree's IndexError, and "propensity"
+    fitted an intercept-only model and matched every positive at distance 0 --
+    a complete, selective match on nothing.
+    """
+    if n_confounds == 0:
+        raise ValueError(
+            "pos_vecs and neg_vecs have no confound columns; there is nothing to match on"
+        )
+
+
 def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     """Logit of P(positive | confounds) for each positive and each negative.
 
@@ -155,6 +169,7 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     y = np.r_[np.ones(len(pos_vecs)), np.zeros(len(neg_vecs))]
     if not len(pos_vecs) or not len(neg_vecs):
         raise ValueError("a propensity model needs both positives and negatives")
+    _require_confounds(x.shape[1])
     mu, sd = x.mean(0), x.std(0)
     keep = sd > 0  # a constant column carries no information and is collinear with the intercept
     design = np.column_stack([np.ones(len(x)), (x[:, keep] - mu[keep]) / sd[keep]])
@@ -233,6 +248,7 @@ def match_negatives(
             f"confound count differs: positives have {pos_vecs.shape[1]}, "
             f"negatives have {neg_vecs.shape[1]}"
         )
+    _require_confounds(pos_vecs.shape[1])
     if len(neg_ids) != neg_vecs.shape[0]:
         raise ValueError(
             f"neg_ids has {len(neg_ids)} entries but neg_vecs has {neg_vecs.shape[0]} rows"

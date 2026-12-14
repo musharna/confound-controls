@@ -301,3 +301,25 @@ def test_a_non_finite_confound_is_refused_by_name(which, method, bad):
     msg = rf"^{which} has NaN or infinite values; a missing or infinite confound cannot be matched on$"
     with pytest.raises(ValueError, match=msg):
         match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
+
+
+# --- No confound columns. evaluate_confound refuses an empty column list (#36),
+# but match_negatives itself took (n, 0) arrays: "nearest" handed them to the
+# KD-tree, which leaked IndexError ("Out of bounds on buffer access"), and
+# "propensity" fitted an intercept-only model and matched every positive at
+# distance 0 -- complete and selective, on nothing.
+_NO_CONFOUNDS = "pos_vecs and neg_vecs have no confound columns; there is nothing to match on"
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+@pytest.mark.parametrize(("n_pos", "n_neg"), [(4, 1), (2, 5), (3, 3), (0, 2)])
+def test_no_confound_columns_is_refused_by_name(method, n_pos, n_neg):
+    with pytest.raises(ValueError) as exc:
+        match_negatives(
+            np.zeros((n_pos, 0)), list(range(n_neg)), np.zeros((n_neg, 0)), method=method
+        )
+    assert str(exc.value) == _NO_CONFOUNDS
+    # Positive control: the same rows with one confound match.
+    pos, neg = np.arange(n_pos, dtype=float)[:, None], np.arange(n_neg, dtype=float)[:, None]
+    result = match_negatives(pos + 0.1, list(range(n_neg)), neg, method="nearest")
+    assert result.n_positives == n_pos and result.n_pool == n_neg

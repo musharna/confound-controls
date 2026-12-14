@@ -234,3 +234,16 @@ def test_a_non_finite_confound_is_refused_not_dropped_as_constant(name, bad):
     )
     with pytest.raises(ValueError, match=_whole(message)):
         propensity_logit(**args)
+
+
+def test_no_confound_columns_is_refused_by_name():
+    # Regression: (n, 0) groups fitted an intercept-only model and returned one
+    # logit for every sample, which match_negatives then matched at distance 0.
+    with pytest.raises(ValueError) as exc:
+        propensity_logit(np.zeros((2, 0)), np.zeros((3, 0)))
+    assert str(exc.value) == (
+        "pos_vecs and neg_vecs have no confound columns; there is nothing to match on"
+    )
+    # Positive control: one overlapping confound fits.
+    pos_logit, neg_logit = propensity_logit([[0.0], [1.0], [2.0]], [[0.5], [1.5], [-1.0]])
+    assert pos_logit.shape == (3,) and neg_logit.shape == (3,)

@@ -45,7 +45,7 @@ def _as_matrix(x, name: str) -> np.ndarray:
 
 
 def _as_groups(pos, neg, *, what: str = "") -> tuple:
-    """Both groups as matrices, rejected unless each has rows and they share columns.
+    """Both groups as matrices, rejected unless each has rows and they share at least one column.
 
     Emptiness is checked first: `[]` becomes a (0, 1) matrix, so an empty group
     would otherwise be reported as having one confound."""
@@ -56,6 +56,11 @@ def _as_groups(pos, neg, *, what: str = "") -> tuple:
         )
     if pos.shape[1] != neg.shape[1]:
         raise ValueError(f"{what}confound count differs: {pos.shape[1]} vs {neg.shape[1]}")
+    # (n, 0) groups passed both checks above, and balance_report then built a
+    # report whose every summary (.balanced(), .format(), .worst_column) leaked
+    # numpy's ValueError for a reduction over nothing.
+    if not pos.shape[1]:
+        raise ValueError(f"{what}no confound columns; there is nothing to balance")
     return pos, neg
 
 
