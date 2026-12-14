@@ -15,7 +15,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   turned into an integer by `random.Random` once, up front, and the retries
   work. A number seed retries exactly as before, so every existing int or
   float result is unchanged; a `str` seed that never needed a retry is
-  unchanged too.
+  unchanged too. On Python 3.10, whose `random.Random` also takes a numpy
+  integer, one shuffles exactly as the same Python int, as before, and a
+  narrow one such as `np.uint8(3)` no longer crashes the retry with
+  `OverflowError: Python integer 7919 out of bounds for uint8`.
 - Confound arrays with no columns, shape `(n, 0)`, are refused by
   `match_negatives`, `propensity_logit`, `standardized_mean_differences` and
   `balance_report` with a `ValueError` (`pos_vecs and neg_vecs have no

@@ -36,6 +36,8 @@ unchanged, including the determinism fix its author found the hard way -- see
 
 from __future__ import annotations
 
+import numbers
+import operator
 import random
 from collections import defaultdict
 from dataclasses import dataclass
@@ -134,8 +136,15 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
     # random.Random takes, passed the first attempt and broke the first retry
     # with Python's own TypeError. Such a seed is made a number once, here, by
     # random.Random itself; a number seed is used as it is, so it shuffles
-    # exactly as before.
-    base = seed if isinstance(seed, (int, float)) else random.Random(seed).getrandbits(64)
+    # exactly as before. That includes a numpy integer, which Python 3.10's
+    # random.Random takes (review, #44); it is added to as a Python int, since
+    # in its own type `np.uint8(3) + 7919` overflows.
+    if isinstance(seed, numbers.Integral):
+        base = operator.index(seed)
+    elif isinstance(seed, numbers.Number):
+        base = seed
+    else:
+        base = random.Random(seed).getrandbits(64)
     last = seq[-1]
     graph = defaultdict(list)
     for i in range(len(seq) - 1):

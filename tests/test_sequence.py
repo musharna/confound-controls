@@ -968,3 +968,25 @@ def test_a_seed_random_accepts_survives_the_retry(seed):
     assert dinucleotide_shuffle("ACGTTGCA" * 5, "x") == ShuffleResult(
         "ACGTTGTGTTTTGTTGCAACAACGCACGTGCACGCGCAAA", True, 1
     )
+
+
+@pytest.mark.parametrize("seed", [np.int64(3), np.int32(3), np.uint8(3)], ids=repr)
+def test_a_numpy_integer_seed_shuffles_as_the_same_int_does(seed):
+    # Regression (review, #44): the reseed fix used the seed unchanged only if
+    # it was a Python int or float, and numpy integers are neither, so on
+    # Python 3.10 -- whose random.Random takes any hashable -- np.int64(3)
+    # retried from an unrelated 64-bit draw where it used to shuffle exactly
+    # as 3 does; and in its own type `np.uint8(3) + 7919` overflowed, so a
+    # narrow numpy integer crashed the retry even before. 3.11+ refuses numpy
+    # scalars as seeds, before and after.
+    if not _random_takes(seed):
+        with pytest.raises(TypeError, match="The only supported seed types are"):
+            dinucleotide_shuffle(_NEEDS_A_RETRY, seed)
+        return
+    assert dinucleotide_shuffle(_NEEDS_A_RETRY, seed) == dinucleotide_shuffle(
+        _NEEDS_A_RETRY, int(seed)
+    )
+    # Positive control: the int itself is still pinned.
+    assert dinucleotide_shuffle(_NEEDS_A_RETRY, 3) == ShuffleResult(
+        "ACAGAGCCACCACCGCGAACT", True, 20
+    )
