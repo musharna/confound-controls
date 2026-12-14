@@ -27,6 +27,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `.balanced()`, `.format()` and `.worst_column` raised numpy's own errors.
   **Behaviour change** for the propensity method and `balance_report`, which
   used to return a result here.
+- `assert_ablation_changed_input` crashed when one input was float or complex
+  and the other was not numeric: beside an object array (the same floats from
+  a mixed-type DataFrame's `.to_numpy()`) it leaked numpy's `TypeError:
+  ufunc 'isfinite' not supported for the input types`, and beside a `str` or
+  datetime array a `DTypePromotionError`. The tolerant comparison now runs
+  only when both inputs are numeric; any other pair is compared exactly, with
+  a NaN on both sides counted as equal. So the same floats in an object array
+  are refused as identical, and a `str` or datetime partner is a change.
 - `match_negatives(method="propensity")` and `propensity_logit` silently
   ignored any confound holding a NaN or an infinity (#39). The column's
   standard deviation came out NaN, the model dropped it as if it were

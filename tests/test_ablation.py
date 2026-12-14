@@ -433,3 +433,37 @@ def test_identical_inputs_holding_a_missing_value_are_refused(case):
     assert _refusal(filled, filled.copy()) == "ablation: " + _INERT
     # Regression: identical input WITH a missing value passed the guard.
     assert _refusal(real, same) == "ablation: " + _INERT
+
+
+# --- A float or complex input beside a non-numeric one. Any float or complex
+# side sent BOTH to np.allclose, which cannot take an object, str or datetime
+# array: float embeddings beside the same values held in an object array (what
+# a mixed-type DataFrame's .to_numpy() gives) leaked numpy's TypeError ("ufunc
+# 'isfinite' not supported for the input types"), and a str or datetime partner
+# leaked DTypePromotionError, from a guard whose job is to answer "did the
+# ablation change anything".
+_FLOATS = np.array([0.5, np.nan, 2.0])
+
+
+def test_a_float_input_beside_a_non_numeric_one_is_compared_not_crashed():
+    # Regression: the same values in an object array are identical, NaN
+    # included, and are refused as such.
+    same = np.array([0.5, float("nan"), 2.0], dtype=object)
+    assert _refusal(_FLOATS, same) == "ablation: " + _INERT
+    assert _refusal(same, _FLOATS) == "ablation: " + _INERT
+    assert _refusal(_FLOATS.astype(complex), same) == "ablation: " + _INERT
+    # Regression: an object, str or datetime partner that differs is a change.
+    for changed in (
+        np.array([0.5, float("nan"), 3.0], dtype=object),
+        np.array([0.5, 1.0, 2.0], dtype=object),  # the gap filled
+        np.array(["0.5", "nan", "2.0"]),
+        np.array(["2020-01-01", "NaT", "2020-01-03"], dtype="datetime64[D]"),
+    ):
+        assert assert_ablation_changed_input(_FLOATS, changed) is None
+        assert assert_ablation_changed_input(changed, _FLOATS) is None
+    # Positive control: two numeric inputs keep the tolerant comparison, so a
+    # float error far inside allclose's tolerance is still "identical"...
+    assert _refusal(_FLOATS, _FLOATS + 1e-12) == "ablation: " + _INERT
+    assert _refusal(np.array([0, 1, 2]), np.array([0.0, 1.0, 2.0])) == "ablation: " + _INERT
+    # ...and a real change to a float input still passes.
+    assert assert_ablation_changed_input(_FLOATS, np.array([0.5, np.nan, 2.5])) is None

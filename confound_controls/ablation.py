@@ -59,15 +59,16 @@ class AblationResult:
 
 
 def _missing(a: np.ndarray) -> np.ndarray:
-    """Where `a` holds a missing value: NaT, or a NaN inside an object array.
+    """Where `a` holds a missing value: NaN, NaT, or a NaN inside an object array.
 
     A missing value is unequal to everything, itself included, so `a != a`
     finds it. Structured dtypes are left out on purpose: numpy compares a whole
     record, so one NaN field would mark the record missing even where its other
-    fields changed. A float or complex NaN never gets here;
-    allclose(equal_nan=True) matches those.
+    fields changed. A float or complex array gets here only beside a
+    non-numeric one (an object array holding the same floats, say); beside a
+    numeric one, allclose(equal_nan=True) matches its NaNs.
     """
-    if a.dtype.kind in {"m", "M", "O"}:
+    if a.dtype.kind in {"f", "c", "m", "M", "O"}:
         return a != a  # noqa: PLR0124 - only a missing value is unequal to itself
     return np.zeros(a.shape, dtype=bool)
 
@@ -87,7 +88,12 @@ def assert_ablation_changed_input(real, ablated, *, name: str = "ablation") -> N
             f"{name}: shapes differ, real={real.shape} ablated={ablated.shape}; "
             f"these are meant to be the same inputs with structure destroyed"
         )
-    if real.dtype.kind in "fc" or ablated.dtype.kind in "fc":
+    kinds = real.dtype.kind + ablated.dtype.kind
+    # The tolerant comparison needs BOTH sides numeric. It used to take any
+    # pair with one float or complex side, and np.allclose leaked numpy's
+    # TypeError beside an object array (the same floats from a mixed-type
+    # DataFrame) and DTypePromotionError beside a str or datetime one.
+    if set(kinds) <= set("biufc") and set(kinds) & set("fc"):
         # equal_nan=True: NaN != NaN by default, so two IDENTICAL arrays
         # containing NaN slipped past the guard built to catch identical input.
         identical = np.allclose(real, ablated, equal_nan=True)
