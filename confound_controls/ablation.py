@@ -32,6 +32,8 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
+from ._checks import as_index
+
 # What survived the ablation.
 STRUCTURE_DEPENDENT = "structure-dependent"  # ablation collapsed it to chance
 STRUCTURE_INDEPENDENT = "structure-independent"  # ablated scores still separate
@@ -128,6 +130,7 @@ def ablation_control(
         )
     if len(np.unique(y)) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
 

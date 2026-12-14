@@ -30,6 +30,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
+from ._checks import as_index
+
 ADDS = "adds-signal"
 HARMS = "harms"
 NO_EFFECT = "no-added-signal"
@@ -75,6 +77,7 @@ def paired_delta_auroc(
         )
     if len(np.unique(y)) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
 

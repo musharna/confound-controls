@@ -42,6 +42,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ._checks import as_index
+
 
 def dinucleotide_counts(seq: str) -> dict:
     c: dict = defaultdict(int)
@@ -122,6 +124,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
             f"seq must be a str, got {type(seq).__name__}; "
             f"the shuffle is assembled and returned as a str"
         )
+    attempts = as_index(attempts, "attempts")
     if len(seq) < 3:
         return ShuffleResult(seq, False, 0)
 
@@ -182,6 +185,10 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
 
 def knockout_span(seq: str, start: int, end: int, seed: int) -> ShuffleResult:
     """Scramble `seq[start:end]` in place; flanks stay byte-identical."""
+    # The bounds check below compares floats happily, so 2.0 passed it and
+    # then broke the slice with Python's own TypeError (#39).
+    start = as_index(start, "start")
+    end = as_index(end, "end")
     if not 0 <= start < end <= len(seq):
         raise ValueError(f"span [{start}, {end}) is not inside a sequence of length {len(seq)}")
     inner = dinucleotide_shuffle(seq[start:end], seed)
@@ -223,7 +230,14 @@ def _draw_start(rng, lo: int, hi: int) -> int:
         return int(rng.integers(lo, hi + 1))
     if hasattr(rng, "random_sample"):  # numpy RandomState
         return int(rng.randint(lo, hi + 1))
-    return int(rng.randint(lo, hi))  # stdlib random.Random
+    if hasattr(rng, "randint"):  # stdlib random.Random
+        return int(rng.randint(lo, hi))
+    # Anything else fell through to `rng.randint` and leaked a bare
+    # AttributeError that did not say what an rng is expected to be (#39).
+    raise TypeError(
+        f"rng must be a numpy.random.Generator, numpy.random.RandomState or "
+        f"random.Random, got {type(rng).__name__}"
+    )
 
 
 def sample_control_span(length: int, total: int, spans, rng, attempts: int = 50) -> ControlSpan:
@@ -233,6 +247,12 @@ def sample_control_span(length: int, total: int, spans, rng, attempts: int = 50)
     so a control that overlapped the motifs it was controlling for looked
     identical to one that did not.
     """
+    # A float length or total raised Python's own TypeError under random.Random
+    # and, under numpy, came back as ControlSpan(length=2.5) or from a range
+    # silently truncated to an integer (#39).
+    length = as_index(length, "length")
+    total = as_index(total, "total")
+    attempts = as_index(attempts, "attempts")
     if total <= 0:
         raise ValueError(f"control span length must be positive, got {total}")
     if total > length:
@@ -300,6 +320,13 @@ def grouped_delta_ci(
             raise ValueError(
                 f"{name} is complex; casting it to float would drop the imaginary part"
             )
+    # As bootstrap_auroc: a float n leaked range()'s TypeError, and unlike its
+    # three siblings n < 1 was not refused, so np.percentile([]) leaked an
+    # IndexError (#39).
+    n = as_index(n, "n")
+    min_groups = as_index(min_groups, "min_groups")
+    if n < 1:
+        raise ValueError(f"n must be at least 1 resample, got {n}")
     real = np.asarray(real, dtype=float)
     ko = np.asarray(ko, dtype=float)
     groups = np.asarray(groups)

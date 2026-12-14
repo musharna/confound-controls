@@ -1,5 +1,7 @@
 """Ablation-control tests, including the inert-ablation refusal."""
 
+import re
+
 import numpy as np
 import pytest
 
@@ -273,6 +275,31 @@ def test_a_non_positive_resample_count_is_refused(n):
     with pytest.raises(ValueError, match=rf"^n must be at least 1 resample, got {n}$"):
         ablation_control(_Y4, _REAL4, _ABL4, n=n, seed=0)
     assert ablation_control(_Y4, _REAL4, _ABL4, n=1, seed=0).n_resamples_used == 1
+
+
+def _not_an_integer_n(value):
+    return (
+        "^"
+        + re.escape(
+            f"n must be an integer, got {type(value).__name__} {value!r}; "
+            f"positions and counts are not rounded or truncated"
+        )
+        + "$"
+    )
+
+
+@pytest.mark.parametrize(
+    "n", [1.0, 2.5, np.float64(1.0)], ids=["whole", "fractional", "np.float64"]
+)
+def test_a_non_integer_resample_count_is_refused_by_name(n):
+    # Regression (#39): a float n reached range() and leaked Python's own
+    # "'float' object cannot be interpreted as an integer", naming nothing.
+    with pytest.raises(TypeError, match=_not_an_integer_n(n)):
+        ablation_control(_Y4, _REAL4, _ABL4, n=n, seed=0)
+    # Positive control: n=1 as a numpy integer is the same run as a Python 1.
+    assert ablation_control(_Y4, _REAL4, _ABL4, n=np.int64(1), seed=0) == ablation_control(
+        _Y4, _REAL4, _ABL4, n=1, seed=0
+    )
 
 
 def test_degenerate_input_messages_are_exact():
