@@ -175,6 +175,25 @@ def test_imbalance_can_be_inspected_instead_of_raised():
     assert dropped > 0 and f"[INCOMPLETE MATCH: {dropped} positives left out]" in text
 
 
+def test_a_nan_balance_threshold_is_refused_not_read_as_imbalance():
+    # Regression (fail-loud audit): `smd <= nan` is False, so balanced(nan)
+    # called a balanced match imbalanced, and require_balanced raised "the
+    # matched set is still confounded" over |SMD| = 0.000.
+    report = balance_report([[0.0], [2.0]], [[0.0], [2.0]], [[0.0], [2.0]], [[0.0], [2.0]])
+    assert report.smd_after == [0.0]
+    # Positive control: a real threshold passes it, at the boundary too.
+    assert report.balanced() and report.balanced(0.0)
+    assert report.require_balanced(0.0) is report
+    message = (
+        "threshold is NaN; every comparison with NaN is False, so it would "
+        "decide every result the same way without saying so"
+    )
+    for call in (lambda: report.balanced(np.nan), lambda: report.require_balanced(np.nan)):
+        with pytest.raises(ValueError) as exc:
+            call()
+        assert str(exc.value) == message
+
+
 def test_incomplete_match_is_scored_as_the_one_to_one_design_it_claims():
     # 0.3.2 scored ALL positives against the fewer matched negatives.
     df, prob, anchor = confounded_frame(n_pos=40, n_neg=30, shift=1.0, seed=3)
