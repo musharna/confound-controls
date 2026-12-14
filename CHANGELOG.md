@@ -35,6 +35,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   only when both inputs are numeric; any other pair is compared exactly, with
   a NaN on both sides counted as equal. So the same floats in an object array
   are refused as identical, and a `str` or datetime partner is a change.
+- `recovery`, and so `verdict` and `evaluate_confound`, accepted a NaN or
+  infinite anchor: the chance guard `anchor <= 0.5` is False for NaN. A NaN
+  anchor, which is what recent scikit-learn's `roc_auc_score` returns when
+  the labels hold a single class, gave `recovery` = nan and a confident
+  verdict (`verdict(AurocCI(0.9, 0.85, 0.95), anchor=nan)` said `partial`),
+  and an infinite anchor made every recovery 0, so no result could be
+  robust. A NaN or infinite `auroc` or `anchor` now raises `ValueError:
+  recovery needs a finite AUROC and anchor; got ...`. An anchor of `-inf`
+  was already refused; it now gets this message instead of the
+  above-chance one.
 - `match_negatives(method="propensity")` and `propensity_logit` silently
   ignored any confound holding a NaN or an infinity (#39). The column's
   standard deviation came out NaN, the model dropped it as if it were

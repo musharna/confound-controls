@@ -104,8 +104,19 @@ def recovery(auroc: float, anchor: float) -> float:
 
     `anchor` is the unmatched/uncontrolled AUROC this result is being compared
     against. An anchor at or below chance makes the ratio meaningless rather
-    than merely large, so it is refused.
+    than merely large, so it is refused; so is a NaN or infinite `auroc` or
+    `anchor`.
     """
+    # `anchor <= 0.5` is False for NaN, so a NaN anchor (what recent
+    # scikit-learn returns for single-class labels) got through and verdict
+    # scored against it; an infinite anchor made every recovery 0. As AurocCI
+    # (#42): a guard against non-measurements asks isfinite.
+    if not (np.isfinite(auroc) and np.isfinite(anchor)):
+        raise ValueError(
+            f"recovery needs a finite AUROC and anchor; got auroc={auroc}, anchor={anchor}. "
+            f"A NaN AUROC is no measurement (recent scikit-learn returns one when the "
+            f"labels hold a single class), and an infinite one is not an AUROC."
+        )
     if anchor <= 0.5:
         raise ValueError(
             f"anchor must be above chance to divide by its signal; got {anchor}. "
