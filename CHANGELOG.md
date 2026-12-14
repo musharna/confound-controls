@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
+  crashed with Python's own `TypeError` (`can only concatenate str (not
+  "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
+  the first attempt failed. `random.Random` takes all of these, so the first
+  attempt ran; the retry then added an integer to the seed. Such a seed is now
+  turned into an integer by `random.Random` once, up front, and the retries
+  work. A number seed retries exactly as before, so every existing int or
+  float result is unchanged; a `str` seed that never needed a retry is
+  unchanged too.
 - `match_negatives(method="propensity")` and `propensity_logit` silently
   ignored any confound holding a NaN or an infinity (#39). The column's
   standard deviation came out NaN, the model dropped it as if it were

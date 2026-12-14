@@ -917,3 +917,39 @@ def test_grouped_delta_ci_refuses_a_non_positive_resample_count(n):
     one = grouped_delta_ci(_REAL, _KO, _FAMILY, n=1)
     assert one.lo == one.hi
     assert one.n_groups == 12
+
+
+# --- A seed random.Random accepts but the retry could not add to. Each failed
+# attempt reseeds from `seed + 7919 * k`; a str, bytes or None seed passed the
+# first attempt and broke the first retry with Python's own TypeError
+# ("can only concatenate str (not "int") to str"). This sequence's last base
+# occurs once, so seeds 3 and 1.5 both need retries (20 and 3 attempts).
+_NEEDS_A_RETRY = "AGACACCCGCAACACCGAGCT"
+
+
+@pytest.mark.parametrize("seed", ["x", b"x", bytearray(b"x"), None], ids=repr)
+def test_a_seed_random_accepts_survives_the_retry(seed):
+    # Regression: TypeError from `seed + 7919 * (attempt + 1)`.
+    out = dinucleotide_shuffle(_NEEDS_A_RETRY, seed)
+    assert dinucleotide_counts(out.sequence) == dinucleotide_counts(_NEEDS_A_RETRY)
+    assert out.changed == (out.sequence != _NEEDS_A_RETRY)
+    if seed is not None:  # None asks random.Random for fresh entropy, by design
+        assert out.attempts > 1  # the retry was actually reached
+        assert dinucleotide_shuffle(_NEEDS_A_RETRY, seed) == out
+    # Through knockout_span, which hands its seed straight to the shuffle.
+    ko = knockout_span("TT" + _NEEDS_A_RETRY + "TT", 2, 2 + len(_NEEDS_A_RETRY), seed)
+    assert ko.sequence[:2] == ko.sequence[-2:] == "TT"
+    if seed is not None:
+        assert ko.sequence[2:-2] == out.sequence
+    # Positive control: a number seed retries exactly as the source did,
+    # pinned before the fix.
+    assert dinucleotide_shuffle(_NEEDS_A_RETRY, 3) == ShuffleResult(
+        "ACAGAGCCACCACCGCGAACT", True, 20
+    )
+    assert dinucleotide_shuffle(_NEEDS_A_RETRY, 1.5) == ShuffleResult(
+        "AACAGCACACCCGAGACCGCT", True, 3
+    )
+    # A str seed that never needs a retry shuffles as it always did.
+    assert dinucleotide_shuffle("ACGTTGCA" * 5, "x") == ShuffleResult(
+        "ACGTTGTGTTTTGTTGCAACAACGCACGTGCACGCGCAAA", True, 1
+    )

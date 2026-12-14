@@ -129,6 +129,13 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
         return ShuffleResult(seq, False, 0)
 
     rng = random.Random(seed)
+    # Each failed attempt reseeds from `base + 7919 * k`, the source's rule. It
+    # added to the seed itself, so a str, bytes, bytearray or None seed, which
+    # random.Random takes, passed the first attempt and broke the first retry
+    # with Python's own TypeError. Such a seed is made a number once, here, by
+    # random.Random itself; a number seed is used as it is, so it shuffles
+    # exactly as before.
+    base = seed if isinstance(seed, (int, float)) else random.Random(seed).getrandbits(64)
     last = seq[-1]
     graph = defaultdict(list)
     for i in range(len(seq) - 1):
@@ -146,7 +153,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
                 break
             last_edges[v] = rng.choice(graph[v])
         if not ok or not _connected_to_last(last, last_edges, verts):
-            rng = random.Random(seed + 7919 * (attempt + 1))
+            rng = random.Random(base + 7919 * (attempt + 1))
             continue
 
         edges = {v: list(succ) for v, succ in graph.items()}
@@ -170,7 +177,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
         out = "".join(result)
         if ok and dinucleotide_counts(out) == dinucleotide_counts(seq):
             return ShuffleResult(out, out != seq, attempt + 1)
-        rng = random.Random(seed + 7919 * (attempt + 1))
+        rng = random.Random(base + 7919 * (attempt + 1))
 
     # The source returned `seq` here silently. It is still the only
     # count-preserving answer available -- but it is reported, not disguised.
