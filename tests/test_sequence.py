@@ -1,6 +1,7 @@
 """Sequence ablation: the shuffle, the span controls, and the cluster bootstrap."""
 
 import random
+import re
 import subprocess
 import sys
 
@@ -782,3 +783,137 @@ def test_non_finite_scores_are_refused_by_name(position, bad):
     )
     # Positive control: the same rows, finite, give the pinned interval.
     assert grouped_delta_ci(_REAL, _KO, _FAMILY) == _PINNED
+
+
+# --- #39: positions and counts are integers, checked at the entry by name. ---
+def _not_an_integer(name, value):
+    return (
+        "^"
+        + re.escape(
+            f"{name} must be an integer, got {type(value).__name__} {value!r}; "
+            f"positions and counts are not rounded or truncated"
+        )
+        + "$"
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "named"),
+    [
+        (2.0, 5.0, "start"),  # the issue's own repro: start is checked first
+        (2, 5.0, "end"),
+        (np.float64(2.0), 5, "start"),
+        (2, np.float64(5.0), "end"),
+        (2.5, 5, "start"),
+        ("2", 5, "start"),
+        (2, np.array([5]), "end"),
+    ],
+    ids=[
+        "both-floats",
+        "float-end",
+        "np.float64-start",
+        "np.float64-end",
+        "fractional",
+        "str",
+        "1-element-array",
+    ],
+)
+def test_knockout_span_refuses_a_non_integer_bound_by_name(start, end, named):
+    # Regression (#39): the bounds check compares floats happily, so 2.0 passed
+    # it and the slice raised Python's own "slice indices must be integers"
+    # TypeError, which names neither the argument nor knockout_span.
+    bad = start if named == "start" else end
+    with pytest.raises(TypeError, match=_not_an_integer(named, bad)):
+        knockout_span(SEQ, start, end, seed=0)
+    # Positive control: the same span as Python ints, numpy integers or 0-d
+    # integer arrays (np.searchsorted returns these) is the same knockout.
+    expected = knockout_span(SEQ, 8, 20, seed=0)
+    assert expected.changed
+    assert knockout_span(SEQ, np.int64(8), np.intp(20), seed=0) == expected
+    assert knockout_span(SEQ, np.array(8), np.array(20), seed=0) == expected
+
+
+def test_dinucleotide_shuffle_refuses_a_non_integer_attempts_by_name():
+    # Regression (#39): range(50.0) leaked Python's own TypeError.
+    with pytest.raises(TypeError, match=_not_an_integer("attempts", 50.0)):
+        dinucleotide_shuffle(SEQ, seed=0, attempts=50.0)
+    # Positive control: an integer attempts, of either kind, is the same shuffle.
+    expected = dinucleotide_shuffle(SEQ, seed=0, attempts=50)
+    assert expected.changed
+    assert dinucleotide_shuffle(SEQ, seed=0, attempts=np.int64(50)) == expected
+
+
+@_EVERY_PRNG_FLAVOUR
+@pytest.mark.parametrize(
+    ("argument", "bad"),
+    [("length", 10.0), ("length", 10.5), ("total", 3.0), ("total", 2.5), ("attempts", 5.0)],
+    ids=["whole-length", "fractional-length", "whole-total", "fractional-total", "attempts"],
+)
+def test_sample_control_span_refuses_a_non_integer_size_by_name(make_rng, argument, bad):
+    # Regression (#39): under random.Random a float length or total leaked
+    # randint's own TypeError; under numpy it was SILENTLY accepted, returning
+    # ControlSpan(length=2.5), or drawing from a range numpy truncated.
+    args = {"length": 10, "total": 3, "attempts": 5}
+    args[argument] = bad
+    with pytest.raises(TypeError, match=_not_an_integer(argument, bad)):
+        sample_control_span(args["length"], args["total"], [(0, 2)], make_rng(0), args["attempts"])
+    # Positive control: integers, Python or numpy, place the same span from the
+    # same seed, and it is a span of whole positions.
+    expected = sample_control_span(10, 3, [(0, 2)], make_rng(0), 5)
+    assert expected.disjoint
+    assert {type(expected.start), type(expected.length)} == {int}
+    got = sample_control_span(np.int64(10), np.int32(3), [(0, 2)], make_rng(0), np.int8(5))
+    assert got == expected
+    assert {type(got.start), type(got.length)} == {int}
+
+
+@pytest.mark.parametrize(
+    "rng",
+    [object(), None, 42],
+    ids=["object", "None", "a-seed-not-an-rng"],
+)
+def test_an_unsupported_rng_is_refused_by_naming_the_supported_ones(rng):
+    # Regression (#39): an rng with none of the three protocols fell through to
+    # `rng.randint` and leaked a bare AttributeError naming none of them.
+    msg = (
+        "^rng must be a numpy.random.Generator, numpy.random.RandomState or "
+        f"random.Random, got {re.escape(type(rng).__name__)}$"
+    )
+    with pytest.raises(TypeError, match=msg):
+        sample_control_span(10, 3, [], rng)
+    # The helper refuses it directly too, at bounds its caller never passes.
+    with pytest.raises(TypeError, match=msg):
+        _draw_start(rng, 3, 5)
+    # Positive control: each supported flavour places the span.
+    for make_rng in (np.random.default_rng, np.random.RandomState, random.Random):
+        assert sample_control_span(10, 3, [], make_rng(0)).disjoint
+
+
+@pytest.mark.parametrize(
+    ("argument", "bad"),
+    [("n", 100.0), ("n", 2.5), ("min_groups", 5.0)],
+    ids=["whole-n", "fractional-n", "min_groups"],
+)
+def test_grouped_delta_ci_refuses_a_non_integer_count_by_name(argument, bad):
+    # Regression (#39): a float n leaked range()'s TypeError; a float
+    # min_groups was accepted as a threshold no integer count can equal.
+    with pytest.raises(TypeError, match=_not_an_integer(argument, bad)):
+        grouped_delta_ci(_REAL, _KO, _FAMILY, **{argument: bad})
+    # Positive control: the same counts as integers give the pinned interval.
+    assert grouped_delta_ci(_REAL, _KO, _FAMILY, n=np.int64(2000), min_groups=np.int64(5)) == (
+        _PINNED
+    )
+
+
+@pytest.mark.parametrize("n", [0, -3])
+def test_grouped_delta_ci_refuses_a_non_positive_resample_count(n):
+    # Regression (#39): bootstrap_auroc, ablation_control and paired_delta_auroc
+    # refuse n < 1 (#16); grouped_delta_ci did not, and np.percentile([]) leaked
+    # IndexError.
+    with pytest.raises(ValueError, match=rf"^n must be at least 1 resample, got {n}$"):
+        grouped_delta_ci(_REAL, _KO, _FAMILY, n=n)
+    # Positive control: the smallest valid n runs, and its interval is the one
+    # resample's mean, so it has zero width.
+    one = grouped_delta_ci(_REAL, _KO, _FAMILY, n=1)
+    assert one.lo == one.hi
+    assert one.n_groups == 12

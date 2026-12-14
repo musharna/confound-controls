@@ -100,6 +100,22 @@ _NEWTON_MAX_ITER = 100
 _LOGIT_LIMIT = 30.0
 
 
+def _require_finite(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
+    """Refuse NaN or infinite confounds, by argument name.
+
+    One NaN or inf in a column made its standard deviation NaN; `sd > 0` is
+    False for NaN, so propensity_logit dropped the column as if it were
+    constant and matched every positive at distance 0 on an intercept-only
+    model, silently (#39). "nearest" leaked scipy's KD-tree error instead.
+    """
+    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
+        if not np.isfinite(values).all():
+            raise ValueError(
+                f"{name} has NaN or infinite values; "
+                f"a missing or infinite confound cannot be matched on"
+            )
+
+
 def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     """Logit of P(positive | confounds) for each positive and each negative.
 
@@ -114,7 +130,8 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     exists then -- the likelihood has no maximum -- and no negative resembles
     any positive, which is an answer about the data and not something to match
     through. Complex input -- a complex array, or complex values in an object
-    array -- is refused too, rather than fitted on its real part.
+    array -- is refused too, rather than fitted on its real part, and so is a
+    NaN or infinite confound, rather than dropped from the model.
     """
     # The float cast below keeps only the real part of complex input, and numpy
     # merely warns, so the model was fitted to numbers the caller never passed:
@@ -133,6 +150,7 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
             )
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
+    _require_finite(pos_vecs, neg_vecs)
     x = np.vstack([pos_vecs, neg_vecs])
     y = np.r_[np.ones(len(pos_vecs)), np.zeros(len(neg_vecs))]
     if not len(pos_vecs) or not len(neg_vecs):
@@ -219,6 +237,7 @@ def match_negatives(
         raise ValueError(
             f"neg_ids has {len(neg_ids)} entries but neg_vecs has {neg_vecs.shape[0]} rows"
         )
+    _require_finite(pos_vecs, neg_vecs)
     if method not in METHODS:
         raise ValueError(f"method must be one of {METHODS}, got {method!r}")
     if caliper is not None and not caliper > 0:

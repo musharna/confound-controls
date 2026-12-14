@@ -281,3 +281,23 @@ def test_the_neighbour_search_starts_at_one_neighbour_and_stops_as_soon_as_it_ca
     res = match_negatives([[0.0], [1.0]], ["near", "far"], [[0.0], [3.0]], caliper=0.5)
     assert res == MatchResult(["near"], [1], 2, 2, [0], [0.0], caliper=0.5)
     assert tree_queries == [1, 1]
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+@pytest.mark.parametrize("which", ["pos_vecs", "neg_vecs"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
+def test_a_non_finite_confound_is_refused_by_name(which, method, bad):
+    # Regression (#39): one NaN or inf made the column's SD NaN, `sd > 0` is
+    # False for NaN, so "propensity" dropped the confound as if constant and
+    # matched every positive at distance 0 on an intercept-only model -- a
+    # complete, selective match on nothing. "nearest" leaked scipy's KD-tree
+    # error, which names no argument.
+    arrays = {"pos_vecs": np.array([[2.0], [3.0]]), "neg_vecs": np.arange(4.0).reshape(-1, 1)}
+    # Positive control: the same values, finite, are matched.
+    ok = match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
+    assert ok == MatchResult(["c", "d"], [], 2, 4, [0, 1], [0.0, 0.0])
+    arrays[which] = arrays[which].copy()
+    arrays[which][1, 0] = bad
+    msg = rf"^{which} has NaN or infinite values; a missing or infinite confound cannot be matched on$"
+    with pytest.raises(ValueError, match=msg):
+        match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)

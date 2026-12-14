@@ -217,3 +217,20 @@ def test_complex_cells_of_an_object_array_are_refused_too(holder, name):
     message = f"{name} is complex; casting it to float would drop the imaginary part"
     with pytest.raises(ValueError, match=_whole(message)):
         propensity_logit(**args)
+
+
+@pytest.mark.parametrize("name", ["pos_vecs", "neg_vecs"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
+def test_a_non_finite_confound_is_refused_not_dropped_as_constant(name, bad):
+    # Regression (#39): one NaN or inf made the column's SD NaN, `sd > 0` is
+    # False for NaN, and the column was dropped as if constant: every sample got
+    # the same intercept-only logit and nothing said so.
+    args = {"pos_vecs": BIN_POS, "neg_vecs": BIN_NEG}
+    _assert_binary_fit(*propensity_logit(**args))  # positive control: the finite values
+    args[name] = args[name].copy()
+    args[name][0, 0] = bad
+    message = (
+        f"{name} has NaN or infinite values; a missing or infinite confound cannot be matched on"
+    )
+    with pytest.raises(ValueError, match=_whole(message)):
+        propensity_logit(**args)

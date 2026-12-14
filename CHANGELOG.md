@@ -6,6 +6,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `match_negatives(method="propensity")` and `propensity_logit` silently
+  ignored any confound holding a NaN or an infinity (#39). The column's
+  standard deviation came out NaN, the model dropped it as if it were
+  constant, and every positive was matched at distance 0 on an
+  intercept-only model: a complete, selective match on nothing. Both now
+  raise a `ValueError` naming the argument (`neg_vecs has NaN or infinite
+  values; a missing or infinite confound cannot be matched on`).
+  `method="nearest"` already failed on such input, with scipy's KD-tree
+  error; it now raises the same named `ValueError`. **Behaviour change**
+  for non-finite confounds with `method="propensity"`: a call that used to
+  return a match now raises. Through `evaluate_confound`, the same applies
+  to a confound column with a missing value.
+- Position and count arguments are now checked to be integers at the entry
+  point, by name (#39): `start` and `end` of `knockout_span`; `length`,
+  `total` and `attempts` of `sample_control_span`; `attempts` of
+  `dinucleotide_shuffle`; `n` of `bootstrap_auroc`, `ablation_control`,
+  `paired_delta_auroc` and `grouped_delta_ci` (so `bootstrap_n` of
+  `evaluate_confound` and `n` of `incremental_validity` too); and
+  `min_groups` of `grouped_delta_ci`. A float such as `2.0` used to reach a
+  slice or `range()` and leak Python's own `TypeError` (`slice indices must
+  be integers ...`), which names neither the argument nor the function; it
+  now raises `TypeError: start must be an integer, got float 2.0; positions
+  and counts are not rounded or truncated`. Python ints, numpy integer
+  scalars and 0-d integer arrays are accepted as before. **Behaviour
+  change** where a float used to be accepted silently: `sample_control_span`
+  with a numpy rng returned `ControlSpan(length=2.5)` for `total=2.5` and
+  drew from a truncated range for a float `length`, and `grouped_delta_ci`
+  took a float `min_groups`; these now raise. Seeds are not checked here:
+  each PRNG already decides what it accepts as a seed.
+- `grouped_delta_ci` did not refuse `n < 1`, unlike its three sibling
+  bootstraps, and leaked an `IndexError` from `np.percentile([])` (#39). It
+  now raises `ValueError: n must be at least 1 resample, got 0`.
+- `sample_control_span` with an `rng` that is none of
+  `numpy.random.Generator`, `numpy.random.RandomState` or `random.Random`
+  leaked a bare `AttributeError: ... has no attribute 'randint'` (#39). It
+  now raises a `TypeError` naming the three supported kinds.
+
 - `AurocCI` and `GroupedDelta` accepted any three numbers as an interval
   (#16), and the verdicts built on them classified whatever they were given.
   A real 0.45-0.60 AUROC interval passed with its bounds swapped read as

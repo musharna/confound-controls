@@ -22,6 +22,8 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
+from ._checks import as_index
+
 # Verdict vocabulary. `INCONCLUSIVE` has no counterpart in the source, which
 # had no way to say "this interval is too wide to decide" and folded those
 # cases into `confound-driven` -- reporting an absent measurement as a finding.
@@ -69,6 +71,7 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
         raise ValueError(f"y has {y.shape[0]} entries, p has {p.shape[0]}")
     if len(np.unique(y)) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
 
