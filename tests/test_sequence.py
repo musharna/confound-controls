@@ -1055,3 +1055,226 @@ def test_a_negative_attempt_budget_is_refused_not_reported_as_a_count(seq, attem
     assert dinucleotide_shuffle(seq, seed=0, attempts=0) == ShuffleResult(seq, False, 0)
     if seq == SEQ:
         assert dinucleotide_shuffle(SEQ, seed=0, attempts=1) == _SEQ_SEED0
+
+
+# --- Invariants, table-driven. ------------------------------------------------
+# Hypothesis is not a declared dependency (tests/test_properties.py is skipped
+# without it), so the module's main invariants are checked here over fixed
+# tables that run everywhere: every row is an input a caller could hold.
+
+
+def _bases(n, alphabet="ACGT", seed=0):
+    return "".join(random.Random(seed).choice(alphabet) for _ in range(n))
+
+
+_SHUFFLE_TABLE = [
+    SEQ,
+    "ACG" * 40 + "T",  # last base once: most attempts fail the connectivity check
+    _NEEDS_A_RETRY,
+    "AAAAAAAA",  # homopolymer: one Eulerian path
+    "ACGT",  # every base distinct: one Eulerian path
+    "ACA",
+    "ab" * 20,
+    "acgtNNacgtACGTnn",  # case and N are bases like any other
+    "αβγαβγδαβ",  # non-ASCII code points
+    "🧬🦠🧬🧬🦠🦠🧬",  # astral-plane code points
+    "éáéa",  # combining marks are code points of their own
+    _bases(200),
+    _bases(97, "AC", seed=1),
+    _bases(64, "ACGTN", seed=2),
+]
+_SEEDS_TABLE = [0, 1, 2, 3, 17, 2**31 - 1, -5, 2**80, 1.5, "x", b"seed"]
+
+
+@pytest.mark.parametrize("seq", _SHUFFLE_TABLE, ids=range(len(_SHUFFLE_TABLE)))
+@pytest.mark.parametrize("seed", _SEEDS_TABLE, ids=repr)
+def test_every_shuffle_is_an_eulerian_path_of_its_input(seq, seed):
+    out = dinucleotide_shuffle(seq, seed)
+    assert type(out.sequence) is str and len(out.sequence) == len(seq)
+    # Same dinucleotides, so the same bases; the walk starts where the input
+    # starts and, using every edge, ends where it ends.
+    assert dinucleotide_counts(out.sequence) == dinucleotide_counts(seq)
+    assert sorted(out.sequence) == sorted(seq)
+    assert out.sequence[0] == seq[0] and out.sequence[-1] == seq[-1]
+    assert out.changed == (out.sequence != seq)
+    assert 1 <= out.attempts <= 50
+    assert dinucleotide_shuffle(seq, seed) == out
+    if not out.changed:
+        with pytest.raises(ValueError, match="returned the input unchanged"):
+            out.require_changed()
+    else:
+        assert out.require_changed() is out
+
+
+@pytest.mark.parametrize("seq", ["ACGT", "ACGTN", "αβγδ", "AAAAAAAA", "AAAAC"])
+def test_a_sequence_with_one_eulerian_path_is_never_reported_changed(seq):
+    # Distinct bases, a homopolymer, or a run that leaves its base once, admit
+    # exactly one walk: the input. No seed may report it changed. ("AAAAC" must
+    # draw A -> C as A's last edge, 1 time in 4, so it may take a few attempts.)
+    for seed in range(25):
+        out = dinucleotide_shuffle(seq, seed)
+        assert (out.sequence, out.changed) == (seq, False)
+        assert 1 <= out.attempts <= 50
+
+
+@pytest.mark.parametrize("seq", ["", "A", "AC", "🧬🦠"], ids=repr)
+def test_below_three_nothing_is_attempted_for_any_budget(seq):
+    for attempts in (0, 1, 50):
+        assert dinucleotide_shuffle(seq, 0, attempts) == ShuffleResult(seq, False, 0)
+
+
+def test_a_check_that_wrongly_says_connected_is_caught_by_the_walk(monkeypatch):
+    # _connected_to_last is the shuffle's first line of defence; the walk's
+    # stranding check and the count re-check are its second. With the first
+    # always saying yes, each draw it should have refused strands the walk,
+    # which reseeds exactly as the refusal does, so every result is the same.
+    honest = {
+        (seq, seed): dinucleotide_shuffle(seq, seed)
+        for seq in (SEQ, "ACG" * 40 + "T", _NEEDS_A_RETRY)
+        for seed in range(6)
+    }
+    assert {r.attempts for r in honest.values()} != {1}  # refusals happened
+    monkeypatch.setattr(sequence, "_connected_to_last", lambda *_: True)
+    for (seq, seed), expected in honest.items():
+        assert dinucleotide_shuffle(seq, seed) == expected
+
+
+def test_a_vertex_with_no_out_edges_refuses_every_attempt(monkeypatch):
+    # Every vertex the graph lists has an out-edge, so this branch is reached
+    # only if the vertex list and the graph disagree. If they ever do, every
+    # attempt is refused and the input comes back flagged, not walked.
+    vertices = sequence._vertices
+    monkeypatch.setattr(sequence, "_vertices", lambda graph: [*vertices(graph), "Z"])
+    assert dinucleotide_shuffle(SEQ, 0, attempts=7) == ShuffleResult(SEQ, False, 7)
+    # Positive control: the real vertex list shuffles this seed at once.
+    monkeypatch.setattr(sequence, "_vertices", vertices)
+    assert dinucleotide_shuffle(SEQ, 0, attempts=7) == _SEQ_SEED0
+
+
+_KNOCKOUT_SEQ = _bases(60, seed=3)
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(0, 1), (0, 2), (0, 3), (5, 25), (30, 60), (59, 60), (0, 60), (12, 13), (20, 41)],
+)
+@pytest.mark.parametrize("seed", [0, 1, 7, "x"], ids=repr)
+def test_every_knockout_scrambles_only_inside_its_span(start, end, seed):
+    out = knockout_span(_KNOCKOUT_SEQ, start, end, seed)
+    assert len(out.sequence) == len(_KNOCKOUT_SEQ)
+    assert out.sequence[:start] == _KNOCKOUT_SEQ[:start]
+    assert out.sequence[end:] == _KNOCKOUT_SEQ[end:]
+    inner, orig = out.sequence[start:end], _KNOCKOUT_SEQ[start:end]
+    assert dinucleotide_counts(inner) == dinucleotide_counts(orig)
+    # The span's own first and last bases stay put, so the junctions with the
+    # flanks -- dinucleotides that cross the span's edges -- are unchanged too.
+    assert inner[0] == orig[0] and inner[-1] == orig[-1]
+    assert dinucleotide_counts(out.sequence) == dinucleotide_counts(_KNOCKOUT_SEQ)
+    assert out.changed == (out.sequence != _KNOCKOUT_SEQ)
+    shuffled = dinucleotide_shuffle(orig, seed)
+    assert (inner, out.changed, out.attempts) == (
+        shuffled.sequence,
+        shuffled.changed,
+        shuffled.attempts,
+    )
+
+
+@_EVERY_PRNG_FLAVOUR
+@pytest.mark.parametrize(
+    ("length", "total", "spans"),
+    [
+        (1, 1, []),
+        (10, 10, [(0, 1)]),
+        (10, 3, [(0, 2), (8, 10)]),
+        (10, 3, [(3, 7)]),
+        (50, 5, [(0, 10), (15, 20), (30, 45)]),
+        (50, 5, [(i, i + 1) for i in range(0, 50, 4)]),  # no clear start at all
+        (1000, 30, [(100, 150), (900, 1000)]),
+        (8, 2, np.array([[2, 4], [5, 7]])),  # spans as a (k, 2) array
+    ],
+    ids=range(8),
+)
+def test_every_control_span_fits_and_flags_itself_truthfully(make_rng, length, total, spans):
+    for seed in range(10):
+        got = sample_control_span(length, total, spans, make_rng(seed))
+        assert type(got.start) is int and got.length == total
+        assert 0 <= got.start and got.end <= length
+        assert got.disjoint == all(got.end <= s or got.start >= e for s, e in spans)
+        # Same seed, same placement.
+        assert sample_control_span(length, total, spans, make_rng(seed)) == got
+
+
+def test_spans_may_be_a_one_shot_iterator():
+    # They are read once into a list, so a generator is checked against every
+    # draw, not exhausted by the first.
+    def gen():
+        yield (0, 4)
+        yield (6, 10)
+
+    for seed in range(20):
+        got = sample_control_span(10, 2, gen(), random.Random(seed), attempts=200)
+        assert got == ControlSpan(4, 2, True)
+
+
+@pytest.mark.parametrize(
+    "relabel",
+    [
+        lambda g: g * 10 + 3,
+        lambda g: g.astype(float) / 7,
+        lambda g: np.array([f"fam{x:04d}" for x in g]),
+        lambda g: np.where(g == max(_FAMILY), np.nan, g.astype(float)),  # NaN sorts last
+    ],
+    ids=["affine", "float", "str", "nan-for-the-largest"],
+)
+def test_an_order_preserving_relabelling_gives_the_same_interval(relabel):
+    # Families are drawn by their position in np.unique's sorted labels, so any
+    # relabelling that keeps that order and keeps families apart draws the same
+    # rows on every resample.
+    assert grouped_delta_ci(_REAL, _KO, relabel(np.array(_FAMILY))) == _PINNED
+
+
+@pytest.mark.parametrize(
+    "shape", [(30,), (30, 1), (1, 30), (6, 5), (5, 6), (2, 3, 5), (30, 1, 1)], ids=str
+)
+def test_the_interval_does_not_depend_on_the_shape_of_the_input(shape):
+    real, ko, family = (np.reshape(v, shape) for v in (_REAL, _KO, _FAMILY))
+    assert grouped_delta_ci(real, ko, family) == _PINNED
+
+
+@pytest.mark.parametrize("n", [1, 2, 50, 400])
+@pytest.mark.parametrize("seed", [0, 42, 2**32 - 1])
+def test_every_interval_is_ordered_finite_and_moves_with_the_data(n, seed):
+    got = grouped_delta_ci(_REAL, _KO, _FAMILY, n=n, seed=seed)
+    assert got.lo <= got.hi and np.isfinite([got.mean, got.lo, got.hi]).all()
+    assert got.mean == 89 / 30 and got.n_groups == len(set(_FAMILY))
+    # A resample mean is a mean of deltas, so the interval sits inside them.
+    deltas = np.subtract(_REAL, _KO)
+    assert deltas.min() <= got.lo and got.hi <= deltas.max()
+    # Swapping real and ko negates every delta, so mirrors the interval.
+    swapped = grouped_delta_ci(_KO, _REAL, _FAMILY, n=n, seed=seed)
+    assert swapped.mean == pytest.approx(-got.mean, abs=1e-12)
+    assert (swapped.lo, swapped.hi) == pytest.approx((-got.hi, -got.lo), abs=1e-9)
+    # Shifting every real score shifts every resample mean by the same amount.
+    shifted = grouped_delta_ci(np.add(_REAL, 1000), _KO, _FAMILY, n=n, seed=seed)
+    assert (shifted.mean, shifted.lo, shifted.hi) == pytest.approx(
+        (got.mean + 1000, got.lo + 1000, got.hi + 1000), abs=1e-9
+    )
+    # A delta that is the same in every row leaves nothing to resample.
+    flat = grouped_delta_ci(np.add(_KO, 2.5), _KO, _FAMILY, n=n, seed=seed)
+    assert flat == GroupedDelta(2.5, 2.5, 2.5, 12)
+
+
+_GRID = [-0.2, 0.0, 0.1, 0.3]
+
+
+@pytest.mark.parametrize("p_mean", _GRID)
+@pytest.mark.parametrize("p_lo", _GRID)
+@pytest.mark.parametrize("c_mean", _GRID)
+def test_confirmation_is_exactly_its_three_clauses_over_a_grid(p_mean, p_lo, c_mean):
+    pooled = GroupedDelta(p_mean, p_lo, max(p_lo, 0.5), 12)
+    control = GroupedDelta(c_mean, -1.0, 1.0, 12)
+    expected = CONFIRMED if (p_mean > 0 and p_lo > 0 and p_mean > c_mean) else NOT_CONFIRMED
+    assert confirm_knockout(pooled, control) == expected
+    # Only the pooled interval's lower bound and the two means are read.
+    wider = GroupedDelta(c_mean, -9.0, 9.0, 3)
+    assert confirm_knockout(GroupedDelta(p_mean, p_lo, 9.0, 3), wider) == expected
