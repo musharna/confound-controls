@@ -6,6 +6,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `incremental_validity` analysed complex values held in an object array (a
+  DataFrame with a bool column and an object one, through `.to_numpy()`) on
+  their real part: its complex guard read only the array's dtype, so numpy
+  complex scalars passed it and the float cast dropped each imaginary part
+  with nothing but a `ComplexWarning`. Python `complex` scalars leaked
+  `float()`'s own `TypeError` instead. Both are now refused with the
+  `ValueError` a complex array gets (`feature_train is complex; casting it
+  to float would drop the imaginary part`), as `propensity_logit` and
+  `balance_report` already did. Object arrays of real numbers are analysed
+  exactly as before.
+- `incremental_validity` refused a feature with more than one column as
+  `train rows differ: confounds=50, feature=100`, a row count the caller's
+  array does not have: it was flattened before the row check. It is now
+  refused by its shape (`feature_train must hold one value per row (a 1-D
+  array, a single column or a single row); got shape (50, 2)`). A 1-D
+  feature, a single column and a single row are accepted as before.
+- `paired_delta_auroc` (and so `incremental_validity`) counted `y == 1` and
+  `y == 0` in its "too few replicates" refusal, so labels spelled `-1/1`,
+  `1/2` or as strings were reported with a class count of 0 -- a refusal
+  that blamed an absent class on data holding both. It now counts the two
+  classes `roc_auc_score` scores (the larger label is the positive one);
+  `0/1` and boolean labels read as before. A `y` with three or more classes
+  is refused as `AUROC needs a binary y; got 3 classes: [0, 1, 2]` instead of
+  with scikit-learn's `multi_class must be in ('ovo', 'ovr')`, which names an
+  argument this function does not take; it was a `ValueError` before too.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and

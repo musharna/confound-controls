@@ -491,3 +491,118 @@ def test_fit_predict_runs_lbfgs_to_convergence_past_the_default_100_iterations()
         warnings.simplefilter("error", ConvergenceWarning)
         p = _fit_predict(X, y, X)
     assert np.array_equal(p, uncapped.predict_proba(scaler.transform(X))[:, 1])
+
+
+# --- Edge inputs found in the incremental.py correctness review -------------
+
+
+@pytest.mark.parametrize("position", range(4), ids=_IV_ARRAYS)
+@pytest.mark.parametrize(
+    "make_complex",
+    [np.complex128, complex],
+    ids=["numpy-complex-scalar", "python-complex"],
+)
+def test_complex_values_in_an_object_array_are_refused_not_cast(position, make_complex):
+    # Regression: the guard asked np.iscomplexobj of the array, which looks at
+    # the dtype only. An object array -- a DataFrame with a bool column and an
+    # object one, say, through .to_numpy() -- holding numpy complex scalars
+    # passed it, and the float cast kept each real part with nothing but a
+    # ComplexWarning: an imaginary part that carried the label perfectly went
+    # unseen. Python complex scalars leaked float()'s own TypeError instead.
+    # propensity_logit and balance_report already look at each cell (#16).
+    data = list(_iv_data(seed=5))
+    y_tr, y_te = data[4], data[5]
+    labels = y_tr if position in (0, 2) else y_te
+
+    # Positive control: the same real values, held in an object array, are
+    # accepted and analysed exactly as the float array is.
+    real = np.asarray(data[position], dtype=object)
+    as_object = data.copy()
+    as_object[position] = real
+    ok = incremental_validity(*as_object, n=50)
+    assert ok == _iv_reference(*data, n=50, seed=42)
+
+    # The imaginary part is the label itself; the real part is unchanged.
+    flat = data[position].reshape(len(labels), -1)
+    cells = [[make_complex(v, 5.0 * lab) for v in row] for row, lab in zip(flat, labels)]
+    bad = np.empty(flat.shape, dtype=object)
+    bad[...] = cells
+    data[position] = bad.reshape(data[position].shape)
+    name = _IV_ARRAYS[position]
+    msg = rf"^{name} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        incremental_validity(*data, n=50)
+
+
+# Three rows: one positive, two negatives, under each spelling of the labels.
+# roc_auc_score takes the larger of the two labels as the positive class.
+_LABEL_SPELLINGS = {
+    "0/1": np.array([1, 0, 0]),
+    "-1/1": np.array([1, -1, -1]),
+    "1/2": np.array([2, 1, 1]),
+    "bool": np.array([True, False, False]),
+    "str": np.array(["pos", "neg", "neg"]),
+}
+
+
+@pytest.mark.parametrize("spelling", list(_LABEL_SPELLINGS), ids=list(_LABEL_SPELLINGS))
+def test_too_few_resamples_message_counts_the_classes_auroc_uses(spelling):
+    # Regression: the message counted `y == 1` and `y == 0`, so labels spelled
+    # any other way were miscounted: -1/1 read n_neg=0, 1/2 read n_pos=2 (the
+    # negatives) and n_neg=0, and string labels read n_pos=0, n_neg=0 -- a
+    # refusal that blamed an absent class on data holding both.
+    y = _LABEL_SPELLINGS[spelling]
+    p_base, p_aug = np.array([0.2, 0.8, 0.1]), np.array([0.8, 0.2, 0.1])
+    with pytest.raises(ValueError, match=_too_few(1, 4, 1, 2)):
+        paired_delta_auroc(y, p_base, p_aug, n=4, seed=3)
+    # Positive control: every spelling gives the 0/1 result exactly.
+    reference = paired_delta_auroc(_LABEL_SPELLINGS["0/1"], p_base, p_aug, n=4, seed=0)
+    assert paired_delta_auroc(y, p_base, p_aug, n=4, seed=0) == reference
+
+
+def test_more_than_two_classes_is_refused_by_name():
+    # Regression: a three-class y passed the "both classes" check and reached
+    # roc_auc_score, whose refusal -- "multi_class must be in ('ovo', 'ovr')"
+    # -- names an argument paired_delta_auroc does not have.
+    y, weak, strong = _scores(n=40)
+    y3 = y.copy()
+    y3[0] = 2
+    msg = r"^AUROC needs a binary y; got 3 classes: \[0, 1, 2\]$"
+    with pytest.raises(ValueError, match=msg):
+        paired_delta_auroc(y3, weak, strong, n=20)
+    # A y of scores rather than labels lists the first five values, not all.
+    msg = r"^AUROC needs a binary y; got 40 classes: \[0, 1, 2, 3, 4\] \.\.\.$"
+    with pytest.raises(ValueError, match=msg):
+        paired_delta_auroc(np.arange(40), weak, strong, n=20)
+    # Positive control: the same scores with two classes are accepted.
+    assert paired_delta_auroc(y, weak, strong, n=20).n_resamples_used == 20
+
+
+@pytest.mark.parametrize("side", ["feature_train", "feature_test"])
+def test_a_multi_column_feature_is_refused_by_its_shape(side):
+    # Regression: the feature was flattened with reshape(-1, 1), so a
+    # (rows, 2) feature became 2*rows rows and was refused as "train rows
+    # differ: confounds=50, feature=100" -- a row count the caller's array
+    # does not have. It is one feature: one value per row.
+    conf_tr, conf_te, f_tr, f_te, y_tr, y_te = _iv_data(seed=6, n_train=50, n_test=40)
+    feats = {"feature_train": f_tr, "feature_test": f_te}
+    two = np.column_stack([feats[side], feats[side]])
+    bad = dict(feats, **{side: two})
+    msg = (
+        rf"^{side} must hold one value per row \(a 1-D array, a single column or "
+        rf"a single row\); got shape \({len(feats[side])}, 2\)$"
+    )
+    with pytest.raises(ValueError, match=msg):
+        incremental_validity(
+            conf_tr, conf_te, bad["feature_train"], bad["feature_test"], y_tr, y_te
+        )
+
+    # Positive control: the feature as a 1-D array, a column or a row is the
+    # same analysis, exactly.
+    reference = _iv_reference(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, n=40, seed=42)
+    for shape in ((-1,), (-1, 1), (1, -1)):
+        shaped = dict(feats, **{side: feats[side].reshape(shape)})
+        res = incremental_validity(
+            conf_tr, conf_te, shaped["feature_train"], shaped["feature_test"], y_tr, y_te, n=40
+        )
+        assert res == reference
