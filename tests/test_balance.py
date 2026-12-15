@@ -764,3 +764,22 @@ def test_a_variance_ratio_over_a_nan_variance_is_nan_not_infinite():
     # Positive control: matched negatives with no spread, beside positives that
     # have some, are the one case read as infinite.
     assert balance_report(pos, neg, pos[:2], [[1.0], [1.0]]).variance_ratio_after == [np.inf]
+
+
+def test_the_unit_covers_the_compared_groups_not_only_the_reference():
+    # Ten rows of 1.5e308 sum past the float range. Measured against an
+    # ordinary reference (pooled SD 1), the means must still be taken in a unit
+    # that fits the compared groups: 1.5e308 - 1.4e308 over SD 1 is 1e307.
+    ref = (np.array([[0.0], [2.0]]), np.array([[0.0], [0.0]]))
+    pos, neg = np.full((10, 1), 1.5e308), np.full((10, 1), 1.4e308)
+    got = standardized_mean_differences(pos, neg, reference=ref)
+    assert got == [pytest.approx(1e307, rel=1e-12)]
+    # Positive control: the same reference with ordinary groups.
+    assert standardized_mean_differences(pos / 1e308, neg / 1e308, reference=ref) == [
+        pytest.approx(0.1, rel=1e-12)
+    ]
+    # An infinite value does not set the unit (it has no exponent): beside
+    # negatives whose plain sum overflows, the difference is still +inf, not
+    # inf - inf = nan.
+    assert standardized_mean_differences([[np.inf]], neg, reference=ref) == [np.inf]
+    assert standardized_mean_differences(neg, [[np.inf]], reference=ref) == [-np.inf]

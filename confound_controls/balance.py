@@ -74,7 +74,7 @@ def _exponent(*columns: np.ndarray) -> int:
     An SMD and a variance ratio are ratios of the data to itself, but a
     variance squares it: in the confound's own units the squares overflow to
     inf above ~1e154 (every SMD then read 0.0, balanced) and underflow to 0
-    below ~1e-162 (every SMD read +-inf). Dividing every group by one power of
+    below ~1e-162 (every SMD read +-inf). Dividing the groups by a power of
     two first is exact, so ordinary data give the same answer bit for bit."""
     magnitudes = np.abs(np.concatenate(columns))
     magnitudes = magnitudes[np.isfinite(magnitudes)]
@@ -131,17 +131,20 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
     out = []
     for j in range(pos.shape[1]):
         binary = _is_binary(ref_pos[:, j], ref_neg[:, j])
-        # One unit for all four groups, so the difference and the SD agree on it.
-        e = _exponent(pos[:, j], neg[:, j], ref_pos[:, j], ref_neg[:, j])
-        v_pos = _variance(ref_pos[:, j], binary, e)
-        v_neg = _variance(ref_neg[:, j], binary, e)
+        # The difference and the SD each in a unit that fits its own groups: a
+        # reference far smaller than the groups compared would underflow in
+        # theirs. The quotient is then moved back by the units' ratio, exactly.
+        e_diff = _exponent(pos[:, j], neg[:, j])
+        e_sd = _exponent(ref_pos[:, j], ref_neg[:, j])
+        v_pos = _variance(ref_pos[:, j], binary, e_sd)
+        v_neg = _variance(ref_neg[:, j], binary, e_sd)
         sd = np.sqrt((v_pos + v_neg) / 2.0) if denominator == "pooled" else np.sqrt(v_pos)
-        diff = _mean(pos[:, j], e) - _mean(neg[:, j], e)
+        diff = _mean(pos[:, j], e_diff) - _mean(neg[:, j], e_diff)
         if sd == 0:
             # sign(nan) is nan; copysign(inf, nan) was a definite +-inf.
             out.append(0.0 if diff == 0 else float(np.sign(diff) * np.inf))
         else:
-            out.append(diff / float(sd))
+            out.append(float(np.ldexp(diff / float(sd), e_diff - e_sd)))
     return out
 
 
