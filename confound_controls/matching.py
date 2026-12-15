@@ -22,6 +22,7 @@ region of confound space, exactly where matching matters most.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -329,7 +330,7 @@ def match_negatives(
             # confound constant) the SD is 0, and inf * 0 is a nan that no
             # distance is within.
             spread = np.r_[pos_logit, neg_logit].std(ddof=1)
-            limit = float(caliper) if np.isinf(caliper) else float(caliper * spread)
+            limit = float(caliper) if math.isinf(caliper) else float(caliper * spread)
     else:
         # Standardised in units of a power of two, not the column's own: see
         # _standardise for the sums and squares that raw units lost (#16). A

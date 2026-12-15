@@ -1,4 +1,5 @@
 import warnings
+from fractions import Fraction
 
 import numpy as np
 import pandas as pd
@@ -455,3 +456,21 @@ def test_an_infinite_caliper_admits_every_pair_even_when_every_logit_is_equal(n_
     assert finite == MatchResult(
         want.matched_ids, [], n_pos, n_neg, want.matched_positions, want.distances, 0.0
     )
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+def test_a_caliper_of_any_real_number_type_gives_the_float_caliper_match(method):
+    # A caliper is compared and multiplied, never cast, so any real number the
+    # arithmetic takes is a caliper. The infinite-caliper check above was first
+    # written with np.isinf, which refuses a Fraction, and "propensity" leaked
+    # numpy's TypeError for a caliper it had always accepted.
+    pos = [[0.0], [1.0], [2.5]]
+    neg = [[0.2], [1.1], [2.0], [3.0], [-1.0], [0.9]]
+    want = match_negatives(pos, list("abcdef"), neg, method=method, caliper=0.2)
+    assert want.unmatched_positions  # positive control: this caliper excludes someone
+    for caliper in (Fraction(1, 5), np.float32(0.2), np.array(0.2)):
+        got = match_negatives(pos, list("abcdef"), neg, method=method, caliper=caliper)
+        assert (got.matched_ids, got.unmatched_positions) == (
+            want.matched_ids,
+            want.unmatched_positions,
+        ), type(caliper)
