@@ -21,9 +21,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 - `verdict` checked its `anchor` only after the `max_ci_width` cap, so an
   anchor that `recovery` refuses (NaN, infinite, outside [0, 1], or at or
   below 0.5) came back `inconclusive` for an interval wider than the cap and
-  raised for a narrower one. It is now checked first, and raises whatever the interval.
+  raised for a narrower one. It is now checked first, and raises whatever
+  the interval.
   **Behaviour change** only for such anchors with a cap set, which
   `evaluate_confound` already refused (it computes `recovery` first).
+- `bootstrap_auroc` given a scalar `y` or `p` leaked a bare `IndexError:
+  tuple index out of range`. It now raises `TypeError: y must be a sequence
+  with one entry per sample, got a scalar 1` (or `p ...`).
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and

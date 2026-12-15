@@ -67,6 +67,13 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
     """
     y = np.asarray(y)
     p = np.asarray(p)
+    # A scalar reached `.shape[0]` on a 0-d array and leaked a bare
+    # "IndexError: tuple index out of range", naming neither argument.
+    for name, arr in (("y", y), ("p", p)):
+        if arr.ndim == 0:
+            raise TypeError(
+                f"{name} must be a sequence with one entry per sample, got a scalar {arr.item()!r}"
+            )
     if y.shape[0] != p.shape[0]:
         raise ValueError(f"y has {y.shape[0]} entries, p has {p.shape[0]}")
     if len(np.unique(y)) < 2:

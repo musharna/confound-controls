@@ -461,3 +461,23 @@ def test_a_bad_anchor_is_refused_even_when_the_interval_is_too_wide(anchor):
         verdict(wide, anchor, max_ci_width=0.3)
     # Positive control: the same wide interval on a valid anchor is inconclusive.
     assert verdict(wide, 0.9, max_ci_width=0.3) == INCONCLUSIVE
+
+
+# --- A scalar y or p reached `y.shape[0]` on a 0-d array and leaked a bare
+# `IndexError: tuple index out of range`, naming neither argument.
+
+
+@pytest.mark.parametrize(
+    ("y", "p", "name"),
+    [(1, 0.5, "y"), (1, [0.5], "y"), ([1, 0], 0.5, "p"), (np.int64(1), [0.5], "y")],
+    ids=["both", "y", "p", "np-scalar-y"],
+)
+def test_a_scalar_y_or_p_is_refused_by_name(y, p, name):
+    with pytest.raises(TypeError) as exc:
+        bootstrap_auroc(y, p, n=10)
+    assert str(exc.value) == (
+        f"{name} must be a sequence with one entry per sample, got a scalar "
+        f"{np.asarray(y if name == 'y' else p).item()!r}"
+    )
+    # Positive control: one-entry-per-sample sequences of the same values run.
+    assert bootstrap_auroc([1, 0], [0.9, 0.1], n=10, seed=0) == AurocCI(1.0, 1.0, 1.0)
