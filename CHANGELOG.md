@@ -6,6 +6,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `format_battery` raised Python's own `ValueError: Unknown format code 's'`
+  (or a `TypeError`) for a battery keyed by anything but a `str`, so one
+  `int`, `tuple` or `None` key lost the printout of every confound in the
+  battery. `run_battery` and `evaluate_confound` already took such names.
+  The name is now printed as `str(name)`; a `str` name prints exactly as
+  before.
+- `evaluate_confound` (and so `run_battery`) leaked pandas' errors when the
+  frame held two columns with the same label, as `pd.concat(axis=1)` of two
+  frames that both carry an `id` gives: `AttributeError: 'DataFrame' object
+  has no attribute 'unique'` for a doubled id column, `cannot reindex on an
+  axis with duplicate labels` for a doubled label column, and, for a doubled
+  confound, a match on both copies refused only afterwards as `1 column
+  names for 2 confounds`. It now raises `ValueError: <name>: column(s)
+  ['id'] appear more than once in the frame ...`. Only the columns the
+  evaluation reads are checked; a doubled column it does not read changes
+  nothing.
+- `evaluate_confound` handed a missing probability for an evaluated id to
+  scikit-learn, which said `Input contains NaN.` without naming the id (a
+  `None` score read as NaN too); `pd.NA` and `pd.NaT` leaked `float()`'s
+  `TypeError`; and `np.datetime64('NaT')` among float scores was ranked, so
+  the AUROC was computed on a value that is not there. A `None`, NaN,
+  `pd.NA`, NaT or infinite probability on an evaluated id now raises
+  `ValueError: <name>: k evaluated ids have a missing or infinite
+  probability (e.g. {...})`, naming up to three. Only evaluated ids are
+  checked: a missing score on a negative the match did not take changes
+  nothing, as before. Every score that ranked before (a `Decimal`, a `bool`,
+  a one-element list) ranks the same.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
