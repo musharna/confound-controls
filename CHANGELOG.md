@@ -291,6 +291,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   neither overflows. Every other input gives the same match and the same
   logits, bit for bit (4,000 seeded random inputs at scales from 1e-150 to
   1e150).
+- `match_negatives` checked only the dtype for complex input, so an object
+  array (a DataFrame with a bool column beside an object one, say) holding
+  numpy complex scalars or 0-d arrays was matched on its real part with only
+  a `ComplexWarning`, by either method, and one holding Python `complex`
+  leaked the float cast's bare `TypeError`. It now looks at each cell, as
+  `propensity_logit` already did, and raises `ValueError` (`pos_vecs is
+  complex; casting it to float would drop the imaginary part`). **Behaviour
+  change** for such input only: a direct call that returned a match now
+  raises, and Python `complex` cells raise `ValueError` instead of
+  `TypeError`. Through `evaluate_confound` and `run_battery` this input was
+  already refused, at the balance check (`unmatched: pos is complex; ...`);
+  it is now refused at the match, with the message above.
 
 ## [0.4.0] - 2026-09-18
 

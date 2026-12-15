@@ -100,6 +100,31 @@ _NEWTON_MAX_ITER = 100
 _LOGIT_LIMIT = 30.0
 
 
+def _refuse_complex(pos_vecs, neg_vecs) -> None:
+    """Refuse complex confounds, by argument name, before any float cast.
+
+    The cast keeps only the real part of complex input, and numpy merely warns,
+    so the match or the model was made on numbers the caller never passed: an
+    imaginary part that separated the classes went unseen. Refused in
+    incremental_validity's words. The dtype is not enough: an object array (a
+    DataFrame with a bool column and an object one, say) can hold numpy complex
+    scalars, which the cast truncates just the same, so each cell of an object
+    array is looked at.
+
+    Shared by both entry points: the review of #31 added the cell check to
+    propensity_logit only, and match_negatives casts before it calls
+    propensity_logit, so its complex cells were still truncated.
+    """
+    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
+        cells = np.asarray(values)
+        if np.iscomplexobj(cells) or (
+            cells.dtype == object and any(map(np.iscomplexobj, cells.flat))
+        ):
+            raise ValueError(
+                f"{name} is complex; casting it to float would drop the imaginary part"
+            )
+
+
 def _require_finite(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
     """Refuse NaN or infinite confounds, by argument name.
 
@@ -197,21 +222,7 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     array -- is refused too, rather than fitted on its real part, and so is a
     NaN or infinite confound, rather than dropped from the model.
     """
-    # The float cast below keeps only the real part of complex input, and numpy
-    # merely warns, so the model was fitted to numbers the caller never passed:
-    # an imaginary part that separated the classes went unseen. Refuse it here,
-    # before the cast, by name, in incremental_validity's words. The dtype is
-    # not enough: an object array (a DataFrame with a bool column and an object
-    # one, say) can hold numpy complex scalars, which the cast truncates just
-    # the same, so each cell of an object array is looked at.
-    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
-        cells = np.asarray(values)
-        if np.iscomplexobj(cells) or (
-            cells.dtype == object and any(map(np.iscomplexobj, cells.flat))
-        ):
-            raise ValueError(
-                f"{name} is complex; casting it to float would drop the imaginary part"
-            )
+    _refuse_complex(pos_vecs, neg_vecs)
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
     _require_finite(pos_vecs, neg_vecs)
@@ -278,15 +289,7 @@ def match_negatives(
         MatchResult -- inspect `.complete` before trusting a downstream metric,
         or call `.require_complete()` to make an incomplete match an error.
     """
-    # The float casts below keep only the real part of complex input, and numpy
-    # merely warns, so the match was made on numbers the caller never passed.
-    # Refuse it here, before the cast, by name, as incremental_validity does.
-    for name, values in (("pos_vecs", pos_vecs), ("neg_vecs", neg_vecs)):
-        if np.iscomplexobj(values):
-            raise ValueError(
-                f"{name} is complex; casting it to float would drop the imaginary part"
-            )
-
+    _refuse_complex(pos_vecs, neg_vecs)
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
     neg_ids = list(neg_ids)
