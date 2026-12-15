@@ -6,6 +6,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `assert_ablation_changed_input` crashed on object input whose cells do not
+  compare to a bool, whether or not the ablation had changed anything: a
+  pandas string or nullable column with a missing value (`pd.NA`) leaked
+  `TypeError: boolean value of NA is ambiguous`, and an object column of
+  per-sample arrays (embeddings in a DataFrame) leaked numpy's `ValueError:
+  The truth value of an array with more than one element is ambiguous`. A
+  ragged list (token lists of different lengths) leaked numpy's
+  "inhomogeneous shape" `ValueError`. Where numpy cannot compare object input
+  in one call, it is now compared cell by cell: `pd.NA` is a missing value,
+  missing on both sides counting as unchanged as NaN already did, and a cell
+  holding two or more values is compared as an array by the same rules as a
+  whole input (float error inside `np.allclose`'s tolerance is no change, NaN
+  matches NaN). A ragged list becomes an object array of its rows. Input numpy
+  could already compare gets the same answer as before, by the same single
+  comparison.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
