@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -343,3 +345,42 @@ def test_a_constant_confound_whose_mean_rounds_does_not_break_propensity_matchin
             np.insert(pos, 0, value, axis=1), ids, np.insert(neg, 0, value, axis=1), method=method
         )
         assert got == want, method
+
+
+# Values on a 2**-2 grid, so the standardisation is exact at any power-of-two
+# scale. In units of 2**1023 the first column's sum overflows (7.5 * 2**1023).
+# The second's running sum stays inside (-2, 2) * 2**1023, so its mean is
+# finite (-7/24 * 2**1023), but 1.75 * 2**1023 deviates from it by more than
+# the largest float.
+_SUM_OVERFLOWS = (
+    np.array([[1.5], [1.0], [0.5], [1.25]]),
+    np.array([[1.5], [0.25], [0.75], [-0.5], [0.5], [1.0], [-0.25], [0.0]]),
+)
+_DEVIATION_OVERFLOWS = (
+    np.array([[1.75], [-1.0]]),
+    np.array([[-1.0], [-1.0], [1.0], [-1.5]]),
+)
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+@pytest.mark.parametrize(
+    "groups", [_SUM_OVERFLOWS, _DEVIATION_OVERFLOWS], ids=["sum-overflows", "deviation-overflows"]
+)
+def test_a_confound_near_the_largest_float_is_still_standardised(groups, method):
+    # Regression: the mean and the deviations from it were computed in the
+    # confound's own units, where they overflow although every value is finite.
+    # "nearest" then handed nan to the KD-tree, which leaked scipy's "data must
+    # be finite"; "propensity" dropped the column as if constant and matched
+    # every positive at distance 0 on an intercept-only model.
+    pos, neg = groups
+    ids = list("abcdefgh"[: len(neg)])
+    scale = 2.0**1023
+    with np.errstate(over="ignore"):  # the input this test is about
+        stacked = np.r_[pos, neg] * scale
+        assert np.isinf(stacked.sum()) or np.isinf(stacked - stacked.mean()).any()
+    want = match_negatives(pos, ids, neg, method=method)  # positive control: unscaled
+    assert want.complete and want.selective and max(want.distances) > 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # an overflow on the way warns first
+        got = match_negatives(pos * scale, ids, neg * scale, method=method)
+    assert got == want

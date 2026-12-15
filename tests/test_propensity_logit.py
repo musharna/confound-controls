@@ -288,3 +288,20 @@ def test_a_constant_confound_whose_mean_rounds_is_still_dropped(value):
     varied_pos, varied_neg = np.insert(pos, 1, value, axis=1), np.insert(neg, 1, value, axis=1)
     varied_pos[0, 1] = varied_neg[0, 1] = 2 * value
     assert not np.array_equal(propensity_logit(varied_pos, varied_neg)[0], want[0])
+
+
+def test_a_confound_whose_sum_overflows_is_still_fitted():
+    # Regression: the column mean was taken in the confound's own units, and
+    # 256 values out at 2**1020 sum past the largest float, so the mean was
+    # inf, every standardised value nan, `sd > 0` False, and the confound was
+    # dropped: every sample got the intercept-only logit and nothing said so.
+    # Scaling by 2**1020 is exact, so the logits must be the same bits.
+    pos, neg = _dyadic_groups()
+    want = propensity_logit(pos, neg)
+    scale = 2.0**1020
+    with np.errstate(over="ignore"):
+        assert np.isinf((np.r_[pos, neg] * scale).sum(0)).any()  # the input this test is about
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # an overflow on the way warns first
+        got = propensity_logit(pos * scale, neg * scale)
+    _assert_identical(got, want)

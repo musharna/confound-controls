@@ -116,40 +116,54 @@ def _require_finite(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
             )
 
 
-def _spread(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Per-column mean, a power-of-two `scale`, and the SD in units of `scale`.
+def _standardise(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each column of `x` centred and scaled to SD 1, and which columns vary.
 
-    The standardised column is `(x - mu) / scale / sd`; `sd == 0` exactly
-    when the column is constant. `x` has at least one row.
+    Returns `(z, varies)`. A constant column carries no information: it is
+    all 0 in `z` and False in `varies`. `x` has at least one row.
 
-    `scale` is the largest power of two at or below each column's largest
-    deviation from the mean (the next one up is inf for deviations from
-    2**1023). In the column's own units the SD squares every deviation, and a
-    square leaves the float range long before the deviation does: it is 0
-    below ~1e-162, so a column that varied only that little got sd == 0 and
-    was treated as constant, and inf above ~1e154, so a column that varied
-    that much dropped out; and an SD under the smallest float (~5e-324) is 0
-    however it is computed. In units of `scale` the largest deviation is in
-    [1, 2), so the SD is 0 only when every deviation is. A power of two
-    divides exactly, so where the squares were in range the standardised
-    values are the same bits as before.
+    Everything is computed in units of `unit`, the largest power of two at or
+    below each column's largest magnitude, where every value is under 2 in
+    magnitude. In the column's own units a sum and a difference leave the
+    float range although every value is in it: 256 values near 2**1020 sum
+    past the largest float, so the mean was inf and the column was dropped as
+    if constant (propensity_logit) or handed to the KD-tree as nan ("nearest");
+    and 1.75 * 2**1023 deviates from a mean of -0.3 * 2**1023 by more than the
+    largest float. In units of `unit` a mean is under 2 and a deviation under 4.
 
-    Shared by both matchers: #33 fixed this in "nearest" only, and
-    propensity_logit went on dropping a confound that varied below ~1e-162 and
-    refusing one that varied above ~1e154 as perfectly separating.
+    `scale` is then the largest power of two at or below each column's largest
+    deviation from the mean. The SD squares every deviation, and a square
+    leaves the float range long before the deviation does: it is 0 below
+    ~1e-162, so a column that varied only that little got sd == 0 and was
+    treated as constant, and inf above ~1e154, so a column that varied that
+    much dropped out; and an SD under the smallest float (~5e-324) is 0 however
+    it is computed. In units of `scale` the largest deviation is in [1, 2), so
+    the SD is 0 only when every deviation is.
+
+    A power of two divides exactly, so wherever no value underflows to a
+    subnormal on the way, these are the same bits as the same steps taken in
+    the column's own units, where those stay in range.
 
     Whether a column is constant is decided by comparing its values, not by
     its computed SD. A floating-point mean need not equal the value it averages
     (twelve copies of 0.1 do not sum to exactly 12 * 0.1), so a constant column
     had deviations of an ulp, `scale` shrank to that ulp, and the SD came out
     near 1: propensity_logit kept the column beside the intercept and refused
-    the data as collinear. A constant column now has its own value as its mean,
-    every deviation exactly 0, and `sd == 0`.
+    the data as collinear. A constant column has its own value as its mean, and
+    every deviation exactly 0.
+
+    Shared by both matchers: #33 fixed the squares in "nearest" only, and
+    propensity_logit went on dropping a confound that varied below ~1e-162 and
+    refusing one that varied above ~1e154 as perfectly separating.
     """
     constant = (x == x[:1]).all(0)
-    mu = np.where(constant, x[0], x.mean(0))
-    scale = np.ldexp(0.5, np.frexp(np.abs(x - mu).max(0))[1])
-    return mu, scale, np.where(constant, 0.0, (x / scale).std(0))
+    unit = np.ldexp(0.5, np.frexp(np.abs(x).max(0))[1])
+    u = x / unit
+    deviation = u - np.where(constant, u[0], u.mean(0))
+    scale = np.ldexp(0.5, np.frexp(np.abs(deviation).max(0))[1])
+    sd = np.where(constant, 0.0, (u / scale).std(0))
+    varies = sd > 0
+    return deviation / scale / np.where(varies, sd, 1.0), varies
 
 
 def _require_confounds(n_confounds: int) -> None:
@@ -206,10 +220,9 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     if not len(pos_vecs) or not len(neg_vecs):
         raise ValueError("a propensity model needs both positives and negatives")
     _require_confounds(x.shape[1])
-    mu, scale, sd = _spread(x)
-    keep = sd > 0  # a constant column carries no information and is collinear with the intercept
-    z = (x[:, keep] - mu[keep]) / scale[keep] / sd[keep]
-    design = np.column_stack([np.ones(len(x)), z])
+    z, varies = _standardise(x)
+    # A constant column carries no information and is collinear with the intercept.
+    design = np.column_stack([np.ones(len(x)), z[:, varies]])
     beta = np.zeros(design.shape[1])
     for _ in range(_NEWTON_MAX_ITER):
         eta = design @ beta
@@ -312,14 +325,12 @@ def match_negatives(
             limit = float(caliper * np.r_[pos_logit, neg_logit].std(ddof=1))
     else:
         # Standardised in units of a power of two, not the column's own: see
-        # _spread for the SDs that squaring raw deviations lost (#16).
-        mu, scale, sd = _spread(np.vstack([pos_vecs, neg_vecs]))
-        # A confound that is constant across every sample carries no information;
-        # dividing by its zero spread would produce nan distances and match at
-        # random, which looks exactly like a successful match.
-        sd = np.where(sd == 0, 1.0, sd)
-        pos_s = (pos_vecs - mu) / scale / sd
-        neg_s = (neg_vecs - mu) / scale / sd
+        # _standardise for the sums and squares that raw units lost (#16). A
+        # confound constant across every sample is 0 throughout, not divided by
+        # its zero spread into nan distances that match at random -- which looks
+        # exactly like a successful match.
+        z, _ = _standardise(np.vstack([pos_vecs, neg_vecs]))
+        pos_s, neg_s = z[: len(pos_vecs)], z[len(pos_vecs) :]
 
     tree = cKDTree(neg_s)
     used: set[int] = set()

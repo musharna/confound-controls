@@ -281,6 +281,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   intercept. A column is now constant when its values are equal, and is
   dropped as a constant of any other value already was. `method="nearest"`
   gave the right match before and gives the same one now.
+- `match_negatives` and `propensity_logit` mishandled a confound whose values
+  are finite but whose column sum, or a deviation from its mean, is past the
+  largest float (values from about 1e307, e.g. 256 values near 2**1020):
+  `method="nearest"` leaked scipy's `ValueError: data must be finite`, and
+  `method="propensity"` dropped the column as if constant and matched every
+  positive at distance 0 on an intercept-only model, silently. Each column is
+  now standardised in units of a power of two near its largest value, where
+  neither overflows. Every other input gives the same match and the same
+  logits, bit for bit (4,000 seeded random inputs at scales from 1e-150 to
+  1e150).
 
 ## [0.4.0] - 2026-09-18
 
