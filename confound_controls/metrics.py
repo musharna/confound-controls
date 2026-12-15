@@ -145,6 +145,9 @@ def verdict(
 
     `max_ci_width` is opt-in because the source had no such concept, and adding
     it silently would reclassify existing results.
+
+    A bad `anchor` (see `recovery`) or a NaN threshold raises ValueError,
+    whatever the interval.
     """
     # A NaN threshold fails every comparison: a NaN recovery_threshold made no
     # result robust, a NaN max_ci_width made none inconclusive, and either way
@@ -152,6 +155,10 @@ def verdict(
     require_threshold(recovery_threshold, "recovery_threshold")
     if max_ci_width is not None:
         require_threshold(max_ci_width, "max_ci_width")
+    # The anchor is checked before the width cap too: it used to be checked
+    # only past it, so a NaN or at-chance anchor came back INCONCLUSIVE for a
+    # wide interval and raised for a narrow one.
+    r = recovery(ci.point, anchor)
     if max_ci_width is not None and (ci.hi - ci.lo) > max_ci_width:
         return INCONCLUSIVE
     # ROBUST needs the interval to clear chance from ABOVE. This asked
@@ -159,7 +166,7 @@ def verdict(
     # is scored on the point, which a percentile bootstrap can leave outside
     # its interval: so an interval wholly below chance with a high point --
     # the reversal INVERTED names -- read as confound-robust.
-    if recovery(ci.point, anchor) >= recovery_threshold and ci.lo > 0.5:
+    if r >= recovery_threshold and ci.lo > 0.5:
         return ROBUST
     if not ci.excludes_chance:
         return DRIVEN

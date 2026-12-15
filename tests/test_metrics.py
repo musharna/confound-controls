@@ -446,3 +446,18 @@ def test_an_interval_below_chance_is_never_robust_whatever_its_point():
     # are robust, and one ulp above chance at lo is enough.
     assert verdict(AurocCI(0.6, 0.55, 0.65), anchor=0.6) == ROBUST
     assert verdict(AurocCI(0.6, _UP(0.5, 1), 0.65), anchor=0.6) == ROBUST
+
+
+# --- verdict validated its anchor only on the branches past the width cap, so
+# an anchor that recovery refuses (NaN, infinite, at or below chance) came
+# back INCONCLUSIVE whenever the interval was wide, and raised when it was
+# narrow: the same bad argument was refused or accepted depending on the data.
+
+
+@pytest.mark.parametrize("anchor", [_NAN, _INF, 62.9, 0.5, 0.3])
+def test_a_bad_anchor_is_refused_even_when_the_interval_is_too_wide(anchor):
+    wide = AurocCI(0.55, 0.20, 0.90)
+    with pytest.raises(ValueError, match=r"^anchor must be (an AUROC|above chance)"):
+        verdict(wide, anchor, max_ci_width=0.3)
+    # Positive control: the same wide interval on a valid anchor is inconclusive.
+    assert verdict(wide, 0.9, max_ci_width=0.3) == INCONCLUSIVE

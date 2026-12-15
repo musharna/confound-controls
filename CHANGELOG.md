@@ -18,6 +18,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   verdict table says. **Behaviour change** only for intervals with `hi < 0.5`
   (previously robust when the point's recovery met the threshold); every
   other verdict is unchanged.
+- `verdict` checked its `anchor` only after the `max_ci_width` cap, so an
+  anchor that `recovery` refuses (NaN, infinite, outside [0, 1], or at or
+  below 0.5) came back `inconclusive` for an interval wider than the cap and
+  raised for a narrower one. It is now checked first, and raises whatever the interval.
+  **Behaviour change** only for such anchors with a cap set, which
+  `evaluate_confound` already refused (it computes `recovery` first).
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
