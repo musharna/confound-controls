@@ -14,9 +14,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   that is nothing but the GC confound, came back `confound-robust` with GC in
   units of 2**540. Below about 1e-162 they underflowed and every SMD read
   +-inf; two groups of one huge equal value read nan; variance ratios read nan
-  in place of a number. Each column is now divided by one power of two before
-  any arithmetic, which is exact, so every result on ordinary data is
-  unchanged bit for bit.
+  in place of a number. Each mean difference and each SD is now taken after
+  dividing its groups' column by a power of two that fits them, which is
+  exact, so every result on ordinary data is unchanged bit for bit.
 - `standardized_mean_differences`, called directly on a group holding NaN
   beside a reference with no spread, returned +-inf (`copysign(inf, nan)`),
   and `balance_report` read a NaN variance in the matched negatives as a
