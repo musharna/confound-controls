@@ -6,6 +6,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `grouped_delta_ci` resampled families by a different rule from the one it
+  counted them by. `n_groups` and the mean come from `np.unique` over every
+  element, but each family's rows were collected with `groups == label` and
+  `np.where(...)[0]`. So a NaN family label (one family to `np.unique`, equal
+  to nothing under `==`) crashed the first resample that drew it with a bare
+  `KeyError: nan`; a 2-D input was resampled by row index, so a row holding
+  two families was drawn for each and the interval was wrong (the mean and
+  `n_groups` were right); and a 0-d input leaked numpy's `Calling nonzero on
+  0d arrays is not allowed`. Families now come from `np.unique`'s own inverse
+  over the flattened labels: all NaN labels are one family, every element is
+  one observation whatever the shape, and a 0-d input is one observation.
+  Every interval on 1-D labels, and on an `(n, 1)` column, is unchanged to
+  the bit.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and

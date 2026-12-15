@@ -990,3 +990,52 @@ def test_a_numpy_integer_seed_shuffles_as_the_same_int_does(seed):
     assert dinucleotide_shuffle(_NEEDS_A_RETRY, 3) == ShuffleResult(
         "ACAGAGCCACCACCGCGAACT", True, 20
     )
+
+
+# --- Group membership is np.unique's own, over every element. ---------------
+# grouped_delta_ci counted families with np.unique but collected each family's
+# rows with `groups == g` and np.where(...)[0], then looked the drawn label up in
+# a dict. Those three disagree with np.unique wherever equality is not identity
+# or the input is not 1-D.
+
+
+def test_rows_with_a_nan_family_label_form_one_family_as_np_unique_counts_them():
+    # Regression: np.unique collapses every NaN label into one family (and
+    # counts it in n_groups), but `groups == nan` is False everywhere and the
+    # drawn NaN never equals the dict's NaN key, so the first resample that drew
+    # it leaked a bare KeyError: nan. The rows are now that one family.
+    real = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 100.0, 100.0]
+    ko = [0.0] * 8
+    labelled = grouped_delta_ci(real, ko, [0, 1, 2, 3, 4, 5, 6, 6], n=200, min_groups=1)
+    # np.unique sorts NaN last, where 6 sorts, so the families are drawn in
+    # the same order and the interval is the same, bit for bit.
+    nan = float("nan")
+    assert grouped_delta_ci(real, ko, [0, 1, 2, 3, 4, 5, nan, nan], n=200, min_groups=1) == (
+        labelled
+    )
+    assert labelled.n_groups == 7
+    # Positive control: the NaN family is resampled, not dropped. Without its
+    # two 100s every resample mean is at most 6.
+    assert labelled.hi > 6
+
+
+@pytest.mark.parametrize("shape", [(15, 2), (2, 15), (5, 3, 2)], ids=["n-by-2", "2-by-n", "3-d"])
+def test_a_multidimensional_input_is_resampled_by_element_as_it_is_counted(shape):
+    # Regression: n_groups and the mean already took every element as an
+    # observation, but np.where(groups == g)[0] returned only the ROW index of
+    # each match, so a resample drew whole rows -- a row holding two families
+    # was drawn for each -- and the interval described neither reading.
+    real, ko, family = (np.reshape(v, shape) for v in (_REAL, _KO, _FAMILY))
+    assert grouped_delta_ci(real, ko, family) == _PINNED
+
+
+def test_a_column_vector_and_a_scalar_are_observations_too():
+    # Positive control: an (n, 1) column -- df[["score"]].to_numpy() -- was
+    # already right, since its row index is its element index; it still is.
+    col = [np.reshape(v, (-1, 1)) for v in (_REAL, _KO, _FAMILY)]
+    assert grouped_delta_ci(*col) == _PINNED
+    # Regression: a 0-d input is one observation, as the 1-element list is,
+    # where it leaked numpy's "Calling nonzero on 0d arrays is not allowed".
+    one = GroupedDelta(0.75, 0.75, 0.75, 1)
+    assert grouped_delta_ci(1.0, 0.25, "solo", min_groups=1) == one
+    assert grouped_delta_ci([1.0], [0.25], ["solo"], min_groups=1) == one

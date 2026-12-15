@@ -327,6 +327,10 @@ def grouped_delta_ci(
 
     `min_groups` guards the case the source did not check -- with a handful of
     clusters the percentile interval is a number, not evidence.
+
+    `real`, `ko` and `groups` share one shape, of any dimension, and each
+    element is one observation; families are the labels as `np.unique` tells
+    them apart, so every NaN label is one family.
     """
     # The float casts below keep only the real part of complex scores, and numpy
     # merely warns, so the interval described numbers the caller never passed.
@@ -359,8 +363,14 @@ def grouped_delta_ci(
                 f"the interval of a non-finite delta is not a measurement"
             )
 
-    d = real - ko
-    uniq = np.unique(groups)
+    # Every element is an observation and np.unique decides who is in which
+    # family. The mean and n_groups always read it so, but the resample did
+    # not: it collected a family's rows with `groups == g` and np.where(...)[0],
+    # so a NaN family (one group to np.unique, equal to nothing under ==) leaked
+    # KeyError, a 2-D input was resampled by ROW index, and a 0-d one leaked
+    # numpy's nonzero error. The family codes now come from np.unique itself.
+    d = (real - ko).ravel()
+    uniq, codes = np.unique(groups.ravel(), return_inverse=True)
     if len(uniq) < min_groups:
         raise ValueError(
             f"only {len(uniq)} distinct group(s); a cluster bootstrap resamples "
@@ -370,11 +380,13 @@ def grouped_delta_ci(
         )
 
     rng = np.random.RandomState(seed)
-    index_of = {g: np.where(groups == g)[0] for g in uniq}
+    rows_of = [np.flatnonzero(codes == k) for k in range(len(uniq))]
     stats = []
     for _ in range(n):
-        gs = rng.choice(uniq, len(uniq), replace=True)
-        idx = np.concatenate([index_of[g] for g in gs])
+        # choice(k, k) draws the same indices choice(uniq, k) did, so every
+        # interval on 1-D labels is unchanged to the bit.
+        ks = rng.choice(len(uniq), len(uniq), replace=True)
+        idx = np.concatenate([rows_of[k] for k in ks])
         stats.append(float(d[idx].mean()))
     lo, hi = np.percentile(stats, [2.5, 97.5])
     return GroupedDelta(float(d.mean()), float(lo), float(hi), len(uniq))
