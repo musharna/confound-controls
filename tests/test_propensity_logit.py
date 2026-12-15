@@ -305,3 +305,17 @@ def test_a_confound_whose_sum_overflows_is_still_fitted():
         warnings.simplefilter("error")  # an overflow on the way warns first
         got = propensity_logit(pos * scale, neg * scale)
     _assert_identical(got, want)
+
+
+@pytest.mark.parametrize(("n_pos_cols", "n_neg_cols"), [(2, 1), (1, 3)])
+def test_groups_with_different_confound_counts_are_refused_by_name(n_pos_cols, n_neg_cols):
+    # Regression: match_negatives refuses this by name, but propensity_logit
+    # handed the arrays to np.vstack, which leaked numpy's "all the input array
+    # dimensions except for the concatenation axis must match exactly".
+    pos = np.column_stack([BIN_POS] * n_pos_cols)
+    neg = np.column_stack([BIN_NEG] * n_neg_cols)
+    message = f"confound count differs: positives have {n_pos_cols}, negatives have {n_neg_cols}"
+    with pytest.raises(ValueError, match=_whole(message)):
+        propensity_logit(pos, neg)
+    # Positive control: the same groups with matching confound counts fit.
+    _assert_binary_fit(*propensity_logit(pos[:, :1], neg[:, :1]))

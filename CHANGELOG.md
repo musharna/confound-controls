@@ -310,6 +310,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `evaluate_confound` this read as "no positive found a negative within
   caliper inf". An infinite caliper now excludes nothing, as it already did
   for `method="nearest"` and for logits with any spread.
+- `propensity_logit` given 2-D groups with different numbers of confound
+  columns leaked numpy's `np.vstack` error ("all the input array dimensions
+  except for the concatenation axis must match exactly"). It now raises the
+  `ValueError` `match_negatives` already raised for this input (`confound
+  count differs: positives have 2, negatives have 1`).
 
 ## [0.4.0] - 2026-09-18
 

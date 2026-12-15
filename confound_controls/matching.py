@@ -192,6 +192,19 @@ def _standardise(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return deviation / scale / np.where(varies, sd, 1.0), varies
 
 
+def _require_same_confounds(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
+    """Refuse 2-D groups with different numbers of confound columns.
+
+    Shared by both entry points: propensity_logit stacked the groups without
+    asking, and leaked np.vstack's message, which names neither argument.
+    """
+    if pos_vecs.shape[1] != neg_vecs.shape[1]:
+        raise ValueError(
+            f"confound count differs: positives have {pos_vecs.shape[1]}, "
+            f"negatives have {neg_vecs.shape[1]}"
+        )
+
+
 def _require_confounds(n_confounds: int) -> None:
     """Refuse (n, 0) confound arrays.
 
@@ -227,6 +240,11 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
     _require_finite(pos_vecs, neg_vecs)
+    # Only 2-D groups are compared: input of any other dimension has always
+    # gone straight to np.vstack, and some of it fits (a 3-D array is fitted
+    # with its trailing axes as confounds), so refusing it is not done here.
+    if pos_vecs.ndim == neg_vecs.ndim == 2:
+        _require_same_confounds(pos_vecs, neg_vecs)
     x = np.vstack([pos_vecs, neg_vecs])
     y = np.r_[np.ones(len(pos_vecs)), np.zeros(len(neg_vecs))]
     if not len(pos_vecs) or not len(neg_vecs):
@@ -297,11 +315,7 @@ def match_negatives(
 
     if pos_vecs.ndim != 2 or neg_vecs.ndim != 2:
         raise ValueError("pos_vecs and neg_vecs must both be 2-D")
-    if pos_vecs.shape[1] != neg_vecs.shape[1]:
-        raise ValueError(
-            f"confound count differs: positives have {pos_vecs.shape[1]}, "
-            f"negatives have {neg_vecs.shape[1]}"
-        )
+    _require_same_confounds(pos_vecs, neg_vecs)
     _require_confounds(pos_vecs.shape[1])
     if len(neg_ids) != neg_vecs.shape[0]:
         raise ValueError(
