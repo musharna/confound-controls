@@ -324,8 +324,12 @@ def match_negatives(
         order = np.argsort(-pos_logit, kind="stable")
         if caliper is not None:
             # In SDs of the logit over every sample, positives and negatives
-            # together -- the scale MatchIt's `std.caliper` uses.
-            limit = float(caliper * np.r_[pos_logit, neg_logit].std(ddof=1))
+            # together -- the scale MatchIt's `std.caliper` uses. An infinite
+            # caliper is infinite in any units: when every logit is equal (every
+            # confound constant) the SD is 0, and inf * 0 is a nan that no
+            # distance is within.
+            spread = np.r_[pos_logit, neg_logit].std(ddof=1)
+            limit = float(caliper) if np.isinf(caliper) else float(caliper * spread)
     else:
         # Standardised in units of a power of two, not the column's own: see
         # _standardise for the sums and squares that raw units lost (#16). A

@@ -303,6 +303,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `TypeError`. Through `evaluate_confound` and `run_battery` this input was
   already refused, at the balance check (`unmatched: pos is complex; ...`);
   it is now refused at the match, with the message above.
+- `match_negatives(method="propensity", caliper=float("inf"))` matched no
+  positive at all, and reported `caliper=nan`, when every propensity logit
+  was equal (every confound constant): the caliper is `caliper * SD(logit)`,
+  and `inf * 0` is `nan`, which no distance is within. Through
+  `evaluate_confound` this read as "no positive found a negative within
+  caliper inf". An infinite caliper now excludes nothing, as it already did
+  for `method="nearest"` and for logits with any spread.
 
 ## [0.4.0] - 2026-09-18
 

@@ -432,3 +432,26 @@ def test_complex_cells_of_an_object_array_are_refused_by_name_too(holder, which,
     msg = rf"^{which} is complex; casting it to float would drop the imaginary part$"
     with pytest.raises(ValueError, match=msg):
         match_negatives(args["pos_vecs"], list("abcd"), args["neg_vecs"], method=method)
+
+
+@pytest.mark.parametrize(("n_pos", "n_neg"), [(1, 1), (2, 2), (2, 6)])
+def test_an_infinite_caliper_admits_every_pair_even_when_every_logit_is_equal(n_pos, n_neg):
+    # Regression: the propensity caliper is caliper * SD(logit). With every
+    # confound constant the model is intercept-only, every logit is the same,
+    # and SD(logit) is 0, so an infinite caliper became inf * 0 = nan: every
+    # comparison with nan is False, so no positive was matched and the caliper
+    # applied was reported as nan. An infinite caliper excludes nothing.
+    pos, neg = np.ones((n_pos, 1)), np.ones((n_neg, 1))
+    ids = list(range(n_neg))
+    want = match_negatives(pos, ids, neg, method="propensity")  # positive control: no caliper
+    assert want.complete and want.distances == [0.0] * n_pos
+    got = match_negatives(pos, ids, neg, method="propensity", caliper=float("inf"))
+    assert got == MatchResult(
+        want.matched_ids, [], n_pos, n_neg, want.matched_positions, want.distances, float("inf")
+    )
+    # A finite caliper is still a width of 0 on a logit with no spread, which
+    # pairs at distance 0 pass.
+    finite = match_negatives(pos, ids, neg, method="propensity", caliper=0.2)
+    assert finite == MatchResult(
+        want.matched_ids, [], n_pos, n_neg, want.matched_positions, want.distances, 0.0
+    )
