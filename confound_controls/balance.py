@@ -112,6 +112,7 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
 
     A confound with no spread gives 0.0 when the means agree and inf when they
     do not: the groups differ by something no amount of standardising can scale.
+    A group holding NaN has no mean, and gives nan.
     Complex input -- a complex array, or complex values in an object array --
     is refused rather than compared on its real part.
     """
@@ -137,7 +138,8 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
         sd = np.sqrt((v_pos + v_neg) / 2.0) if denominator == "pooled" else np.sqrt(v_pos)
         diff = _mean(pos[:, j], e) - _mean(neg[:, j], e)
         if sd == 0:
-            out.append(0.0 if diff == 0 else float(np.copysign(np.inf, diff)))
+            # sign(nan) is nan; copysign(inf, nan) was a definite +-inf.
+            out.append(0.0 if diff == 0 else float(np.sign(diff) * np.inf))
         else:
             out.append(diff / float(sd))
     return out
@@ -244,7 +246,8 @@ def balance_report(
         e = _exponent(matched_pos[:, j], matched_neg[:, j])
         v_neg = _variance(matched_neg[:, j], False, e)
         v_pos = _variance(matched_pos[:, j], False, e)
-        ratios.append(v_pos / v_neg if v_neg > 0 else float("inf" if v_pos > 0 else "nan"))
+        # A nan variance divides to nan; only a true 0 is the "no spread" case.
+        ratios.append(v_pos / v_neg if v_neg != 0 else float("inf" if v_pos > 0 else "nan"))
     return BalanceReport(
         columns=names,
         smd_before=smd_before,

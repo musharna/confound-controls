@@ -735,3 +735,32 @@ def test_a_confound_in_huge_units_is_refused_when_matching_did_not_balance_it():
     plain = evaluate_confound(df, prob, ["gc"], anchor, **kw)
     assert result.verdict == plain.verdict == DRIVEN
     assert result.balance == plain.balance
+
+
+# --- a NaN is not a difference. Called directly (match_negatives refuses NaN,
+# so evaluate_confound never gets here), a group holding NaN has no mean or
+# variance; 0.4.0 reported a definite infinity for it in two places, because
+# copysign(inf, nan) is +-inf and `nan > 0` is False.
+
+
+def test_a_nan_mean_against_a_reference_with_no_spread_is_nan_not_infinite():
+    flat = (np.ones((2, 1)), np.ones((3, 1)))  # SD 0
+    for pos, neg in (([[np.nan], [1.0]], [[1.0], [1.0]]), ([[1.0], [1.0]], [[1.0], [-np.nan]])):
+        assert np.isnan(standardized_mean_differences(pos, neg, reference=flat)[0])
+    # Positive control: the same reference with real means apart is a signed
+    # infinity, and with equal means 0.0.
+    assert standardized_mean_differences([[2.0]], [[1.0]], reference=flat) == [np.inf]
+    assert standardized_mean_differences([[1.0]], [[2.0]], reference=flat) == [-np.inf]
+    assert standardized_mean_differences([[1.0]], [[1.0]], reference=flat) == [0.0]
+
+
+def test_a_variance_ratio_over_a_nan_variance_is_nan_not_infinite():
+    pos = np.array([[0.5], [1.0], [2.0]])
+    neg = np.array([[1.0], [1.5], [3.0]])
+    ratio = balance_report(pos, neg, pos[:2], [[0.5], [np.nan]]).variance_ratio_after
+    assert np.isnan(ratio[0])
+    ratio = balance_report(pos, neg, [[0.5], [np.nan]], [[1.0], [1.0]]).variance_ratio_after
+    assert np.isnan(ratio[0])
+    # Positive control: matched negatives with no spread, beside positives that
+    # have some, are the one case read as infinite.
+    assert balance_report(pos, neg, pos[:2], [[1.0], [1.0]]).variance_ratio_after == [np.inf]

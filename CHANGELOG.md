@@ -17,6 +17,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   in place of a number. Each column is now divided by one power of two before
   any arithmetic, which is exact, so every result on ordinary data is
   unchanged bit for bit.
+- `standardized_mean_differences`, called directly on a group holding NaN
+  beside a reference with no spread, returned +-inf (`copysign(inf, nan)`),
+  and `balance_report` read a NaN variance in the matched negatives as a
+  variance ratio of inf. Both are now nan: a group with NaN in it has no mean
+  or variance to compare. (`evaluate_confound` was not affected:
+  `match_negatives` refuses NaN first.)
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
