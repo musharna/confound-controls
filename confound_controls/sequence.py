@@ -127,6 +127,10 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
             f"the shuffle is assembled and returned as a str"
         )
     attempts = as_index(attempts, "attempts")
+    # range() of a negative budget is empty, so nothing was tried and the
+    # result reported attempts=-1, which require_changed() blamed on the seq.
+    if attempts < 0:
+        raise ValueError(f"attempts must be 0 or more, got {attempts}")
     if len(seq) < 3:
         return ShuffleResult(seq, False, 0)
 

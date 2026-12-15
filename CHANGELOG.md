@@ -19,6 +19,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   one observation whatever the shape, and a 0-d input is one observation.
   Every interval on 1-D labels, and on an `(n, 1)` column, is unchanged to
   the bit.
+- `dinucleotide_shuffle` accepted a negative `attempts`, tried nothing, and
+  returned `ShuffleResult(seq, changed=False, attempts=-1)`, whose
+  `require_changed()` then said the shuffle failed "after -1 attempts". A
+  negative budget now raises `ValueError: attempts must be 0 or more, got
+  -1`. `attempts=0` still returns the input, reported as 0 attempts.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and

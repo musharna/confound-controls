@@ -1039,3 +1039,19 @@ def test_a_column_vector_and_a_scalar_are_observations_too():
     one = GroupedDelta(0.75, 0.75, 0.75, 1)
     assert grouped_delta_ci(1.0, 0.25, "solo", min_groups=1) == one
     assert grouped_delta_ci([1.0], [0.25], ["solo"], min_groups=1) == one
+
+
+@pytest.mark.parametrize("seq", [SEQ, "AC"], ids=["attempted", "too-short-to-attempt"])
+@pytest.mark.parametrize("attempts", [-1, -50, np.int64(-3)], ids=repr)
+def test_a_negative_attempt_budget_is_refused_not_reported_as_a_count(seq, attempts):
+    # Regression: range() of a negative number is empty, so the shuffle made no
+    # attempt and returned ShuffleResult(seq, False, attempts=-1), whose
+    # require_changed() then blamed the sequence for failing "after -1 attempts".
+    with pytest.raises(ValueError) as exc:
+        dinucleotide_shuffle(seq, seed=0, attempts=attempts)
+    assert str(exc.value) == f"attempts must be 0 or more, got {attempts}"
+    # Positive control: 0 is a budget of none, reported as none, and 1 is
+    # enough for this seed's first-draw shuffle.
+    assert dinucleotide_shuffle(seq, seed=0, attempts=0) == ShuffleResult(seq, False, 0)
+    if seq == SEQ:
+        assert dinucleotide_shuffle(SEQ, seed=0, attempts=1) == _SEQ_SEED0
