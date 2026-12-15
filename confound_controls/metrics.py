@@ -154,7 +154,12 @@ def verdict(
         require_threshold(max_ci_width, "max_ci_width")
     if max_ci_width is not None and (ci.hi - ci.lo) > max_ci_width:
         return INCONCLUSIVE
-    if recovery(ci.point, anchor) >= recovery_threshold and ci.excludes_chance:
+    # ROBUST needs the interval to clear chance from ABOVE. This asked
+    # `ci.excludes_chance`, which is True on either side of 0.5, and recovery
+    # is scored on the point, which a percentile bootstrap can leave outside
+    # its interval: so an interval wholly below chance with a high point --
+    # the reversal INVERTED names -- read as confound-robust.
+    if recovery(ci.point, anchor) >= recovery_threshold and ci.lo > 0.5:
         return ROBUST
     if not ci.excludes_chance:
         return DRIVEN

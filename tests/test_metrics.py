@@ -419,3 +419,30 @@ def test_recovery_refuses_a_non_finite_auroc_or_anchor_with_the_whole_message(au
     # Positive control: finite values in the same slots still divide.
     assert recovery(0.75, 1.0) == 0.5
     assert verdict(AurocCI(0.9, 0.85, 0.95), 0.9) == ROBUST
+
+
+# --- A ROBUST verdict on an interval that clears chance from BELOW. verdict's
+# ROBUST branch asked `ci.excludes_chance`, which is True on either side of
+# 0.5, and scored recovery on the point estimate, which a percentile
+# bootstrap can leave outside its own interval. So an interval wholly below
+# chance -- the docstring's and README's INVERTED -- read as confound-robust
+# whenever its point was high enough, and battery_passes counted it a pass.
+
+
+def test_an_interval_below_chance_is_never_robust_whatever_its_point():
+    # A real bootstrap_auroc result, not a hand-built one: both resamples rank
+    # the classes the wrong way round, the full data the right way.
+    ci = bootstrap_auroc([0, 0, 1, 0, 0, 0], [4.0, 0.0, 3.0, 5.0, 2.0, 1.0], n=2, seed=2)
+    assert ci.point == pytest.approx(0.6, abs=EXACT)
+    assert ci.lo == pytest.approx(0.2075, abs=EXACT)
+    assert ci.hi == pytest.approx(0.4925, abs=EXACT)
+    assert recovery(ci.point, 0.6) == pytest.approx(1.0, abs=EXACT)
+    assert verdict(ci, anchor=0.6) == INVERTED
+    # Hand-built, the same shape, and a recovery threshold low enough that a
+    # point below chance clears it: still the reversal, not robustness.
+    assert verdict(AurocCI(0.9, 0.3, 0.45), anchor=0.9) == INVERTED
+    assert verdict(AurocCI(0.4, 0.35, 0.45), anchor=0.9, recovery_threshold=-1.0) == INVERTED
+    # Positive control: the same point and anchor on an interval above chance
+    # are robust, and one ulp above chance at lo is enough.
+    assert verdict(AurocCI(0.6, 0.55, 0.65), anchor=0.6) == ROBUST
+    assert verdict(AurocCI(0.6, _UP(0.5, 1), 0.65), anchor=0.6) == ROBUST

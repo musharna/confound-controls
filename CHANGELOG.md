@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `verdict` (and so `evaluate_confound`, `run_battery` and
+  `battery_passes`) called an interval lying wholly BELOW chance
+  `confound-robust` whenever its point estimate recovered enough of the
+  anchor's signal. The robust branch asked whether the interval excluded
+  chance, which is true on either side of 0.5, and a percentile bootstrap can
+  leave the point outside its own interval: `bootstrap_auroc([0, 0, 1, 0, 0,
+  0], [4, 0, 3, 5, 2, 1], n=2, seed=2)` is `AurocCI(0.6, 0.2075, 0.4925)`, and
+  against an anchor of 0.6 it read as robust and passed the battery. A robust
+  result now needs `lo > 0.5`; this interval is `inverted`, as the README's
+  verdict table says. **Behaviour change** only for intervals with `hi < 0.5`
+  (previously robust when the point's recovery met the threshold); every
+  other verdict is unchanged.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
