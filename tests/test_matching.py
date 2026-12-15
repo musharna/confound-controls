@@ -323,3 +323,23 @@ def test_no_confound_columns_is_refused_by_name(method, n_pos, n_neg):
     pos, neg = np.arange(n_pos, dtype=float)[:, None], np.arange(n_neg, dtype=float)[:, None]
     result = match_negatives(pos + 0.1, list(range(n_neg)), neg, method="nearest")
     assert result.n_positives == n_pos and result.n_pool == n_neg
+
+
+@pytest.mark.parametrize("value", [0.1, 0.7, 123.456])
+def test_a_constant_confound_whose_mean_rounds_does_not_break_propensity_matching(value):
+    # Regression: twelve copies of 0.1 do not average to exactly 0.1, so the
+    # column's deviations were all one ulp rather than 0, its SD was not 0, and
+    # the propensity model kept it as a constant beside the intercept and
+    # refused the data as separated or collinear. "nearest" was unaffected: a
+    # column that is the same constant in every row adds 0 to every distance.
+    pos = np.array([[0.0], [1.0], [2.5], [1.5]])
+    neg = np.array([[0.2], [1.1], [2.0], [3.0], [-1.0], [0.9], [1.4], [0.6]])
+    ids = list("abcdefgh")
+    assert np.full(12, value).mean() != value  # the input this test exists for
+    for method in ("nearest", "propensity"):
+        want = match_negatives(pos, ids, neg, method=method)  # positive control
+        assert want.complete and want.selective
+        got = match_negatives(
+            np.insert(pos, 0, value, axis=1), ids, np.insert(neg, 0, value, axis=1), method=method
+        )
+        assert got == want, method

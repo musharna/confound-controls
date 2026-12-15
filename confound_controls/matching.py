@@ -119,8 +119,8 @@ def _require_finite(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
 def _spread(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Per-column mean, a power-of-two `scale`, and the SD in units of `scale`.
 
-    The standardised column is `(x - mu) / scale / sd`; `sd == 0` only when
-    every deviation is 0, i.e. the column is constant.
+    The standardised column is `(x - mu) / scale / sd`; `sd == 0` exactly
+    when the column is constant. `x` has at least one row.
 
     `scale` is the largest power of two at or below each column's largest
     deviation from the mean (the next one up is inf for deviations from
@@ -137,10 +137,19 @@ def _spread(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     Shared by both matchers: #33 fixed this in "nearest" only, and
     propensity_logit went on dropping a confound that varied below ~1e-162 and
     refusing one that varied above ~1e154 as perfectly separating.
+
+    Whether a column is constant is decided by comparing its values, not by
+    its computed SD. A floating-point mean need not equal the value it averages
+    (twelve copies of 0.1 do not sum to exactly 12 * 0.1), so a constant column
+    had deviations of an ulp, `scale` shrank to that ulp, and the SD came out
+    near 1: propensity_logit kept the column beside the intercept and refused
+    the data as collinear. A constant column now has its own value as its mean,
+    every deviation exactly 0, and `sd == 0`.
     """
-    mu = x.mean(0)
+    constant = (x == x[:1]).all(0)
+    mu = np.where(constant, x[0], x.mean(0))
     scale = np.ldexp(0.5, np.frexp(np.abs(x - mu).max(0))[1])
-    return mu, scale, (x / scale).std(0)
+    return mu, scale, np.where(constant, 0.0, (x / scale).std(0))
 
 
 def _require_confounds(n_confounds: int) -> None:

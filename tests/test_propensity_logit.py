@@ -266,3 +266,25 @@ def test_no_confound_columns_is_refused_by_name():
     # Positive control: one overlapping confound fits.
     pos_logit, neg_logit = propensity_logit([[0.0], [1.0], [2.0]], [[0.5], [1.5], [-1.0]])
     assert pos_logit.shape == (3,) and neg_logit.shape == (3,)
+
+
+@pytest.mark.parametrize("value", [0.1, 0.7, 123.456])
+def test_a_constant_confound_whose_mean_rounds_is_still_dropped(value):
+    # Regression: a column was judged constant by `sd == 0`, computed from its
+    # floating-point mean. 256 copies of 0.1 do not sum to exactly 256 * 0.1, so
+    # the mean was off by an ulp, every deviation was that ulp, and the column
+    # standardised to a nonzero constant collinear with the intercept: the fit
+    # refused the data as "separate ... or collinear". 7.0 (the test above) has
+    # an exact mean, so it never showed.
+    pos, neg = _dyadic_groups()
+    stacked = np.full(len(pos) + len(neg), value)
+    assert stacked.mean() != value  # the input this test exists for
+    want = propensity_logit(pos, neg)
+    got = propensity_logit(np.insert(pos, 1, value, axis=1), np.insert(neg, 1, value, axis=1))
+    _assert_identical(got, want)
+    # Positive control: the column with one positive and one negative moved off
+    # the constant is kept (each level holds both classes, so nothing
+    # separates), and it moves the fit.
+    varied_pos, varied_neg = np.insert(pos, 1, value, axis=1), np.insert(neg, 1, value, axis=1)
+    varied_pos[0, 1] = varied_neg[0, 1] = 2 * value
+    assert not np.array_equal(propensity_logit(varied_pos, varied_neg)[0], want[0])

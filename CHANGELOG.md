@@ -272,6 +272,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   to control for"). **Behaviour change**: a generator of column names now
   evaluates exactly like the same names in a list, where it used to raise.
   A non-empty list or tuple gives the same result as before.
+- `propensity_logit`, and so `match_negatives(method="propensity")`,
+  `evaluate_confound` and `run_battery`, refused data holding a constant
+  confound column whose value does not average to itself in floating point
+  (twelve copies of `0.1`, say), with "the propensity model did not converge:
+  ... or are collinear". The column was judged constant by its computed SD,
+  which the mean's rounding made nonzero, so it was kept beside the
+  intercept. A column is now constant when its values are equal, and is
+  dropped as a constant of any other value already was. `method="nearest"`
+  gave the right match before and gives the same one now.
 
 ## [0.4.0] - 2026-09-18
 
