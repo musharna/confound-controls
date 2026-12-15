@@ -664,3 +664,74 @@ def test_no_confound_columns_is_refused_where_the_groups_are_read():
     assert report.columns == ["x0"]
     assert report.balanced(threshold=10.0) is True
     assert "x0" in report.format()
+
+
+# --- the confound's units. An SMD and a variance ratio are ratios of the data
+# to itself, so a confound measured in other units gives the same numbers.
+# 0.4.0 squared the raw values to take a variance: above ~1e154 the squares
+# overflowed to inf, the SD was inf and every SMD read 0.0 (balanced); below
+# ~1e-162 they underflowed to 0, and every SMD read +-inf.
+
+_UNITS_POS = np.array([[0.5, 1.0], [2.0, 4.0], [1.0, 3.0], [3.5, 2.0]])
+_UNITS_NEG = np.array([[1.0, 0.0], [3.0, 2.0], [2.0, 2.5], [2.5, 1.0], [4.0, 3.0]])
+
+
+@pytest.mark.parametrize("exponent", [-1000, -560, -540, -300, -1, 0, 1, 300, 540, 1000])
+@pytest.mark.parametrize("denominator", ["pooled", "positives"])
+def test_balance_does_not_depend_on_the_confounds_units(exponent, denominator):
+    # A power of two rescales a float exactly, so the right answer is the
+    # unscaled one bit for bit, not merely approximately.
+    pos, neg = _UNITS_POS, _UNITS_NEG
+    want = balance_report(pos, neg, pos[:3], neg[:3], denominator=denominator)
+    # Positive control: the unscaled report is the hand-checkable ordinary one.
+    assert all(np.isfinite(want.smd_before)) and all(v != 0.0 for v in want.smd_before)
+    assert all(np.isfinite(want.variance_ratio_after))
+    scaled = [np.ldexp(g, exponent) for g in (pos, neg, pos[:3], neg[:3])]
+    got = balance_report(*scaled, denominator=denominator)
+    assert got.smd_before == want.smd_before
+    assert got.smd_after == want.smd_after
+    assert got.variance_ratio_after == want.variance_ratio_after
+    direct = standardized_mean_differences(
+        scaled[2], scaled[3], denominator=denominator, reference=(scaled[0], scaled[1])
+    )
+    assert direct == want.smd_after
+
+
+def test_a_0_1_confound_beside_a_confound_in_huge_units_is_unchanged():
+    # Units are a property of a column: a 0/1 column keeps its p(1-p) SD even
+    # when the column next to it is in units of 2**1000.
+    flags_pos = np.array([[1.0], [1.0], [1.0], [0.0]])
+    flags_neg = np.array([[0.0], [0.0], [0.0], [1.0]])
+    pos = np.hstack([flags_pos, np.ldexp(_UNITS_POS[:, :1], 1000)])
+    neg = np.hstack([flags_neg, np.ldexp(_UNITS_NEG[:4, :1], 1000)])
+    smd = standardized_mean_differences(pos, neg)
+    assert smd[0] == 0.5 / np.sqrt(3 / 16)  # as in test_a_0_1_confound_uses_p_one_minus_p
+    assert smd[1] == standardized_mean_differences(_UNITS_POS[:, :1], _UNITS_NEG[:4, :1])[0]
+
+
+def test_groups_of_one_huge_constant_are_balanced_not_nan():
+    # 0.4.0 summed 1.5e308 + 1.5e308 to inf for the mean: inf - inf is nan.
+    big = np.full((2, 1), 1.5e308)
+    assert standardized_mean_differences(big, big) == [0.0]
+    assert standardized_mean_differences(big, -big) == [np.inf]
+    assert standardized_mean_differences(-big, big) == [-np.inf]
+    # Positive control: the same shapes at an ordinary scale.
+    assert standardized_mean_differences(np.ones((2, 1)), np.ones((2, 1))) == [0.0]
+
+
+def test_a_confound_in_huge_units_is_refused_when_matching_did_not_balance_it():
+    # The README's case: a classifier that is NOTHING BUT the confound. With gc
+    # in units of 2**540, 0.4.0 read |SMD| 0.0 before and after matching and
+    # returned "confound-robust", the verdict the balance check exists to stop.
+    df, prob, anchor = confounded_frame()
+    huge = df.assign(gc=np.ldexp(df["gc"].to_numpy(), 540))
+    message = r"gc: matching did not balance 'gc': \|SMD\| = 0\.987 after matching \(was 2\.010\)"
+    with pytest.raises(ValueError, match=message):
+        evaluate_confound(huge, prob, ["gc"], anchor, name="gc", bootstrap_n=200)
+    # Positive control: the same units with a caliper balance and are scored,
+    # with the verdict and the balance of the ordinary units.
+    kw = {"name": "gc", "caliper": 0.1, "bootstrap_n": 200}
+    result = evaluate_confound(huge, prob, ["gc"], anchor, **kw)
+    plain = evaluate_confound(df, prob, ["gc"], anchor, **kw)
+    assert result.verdict == plain.verdict == DRIVEN
+    assert result.balance == plain.balance

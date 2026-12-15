@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `standardized_mean_differences` and `balance_report` (and so
+  `evaluate_confound`'s balance check) gave wrong numbers for a confound in
+  very large or very small units, because a variance squares the raw values.
+  Above about 1e154 the squares overflowed: every SMD read 0.0, so a match
+  that balanced nothing passed `max_smd`; the README's own case, a classifier
+  that is nothing but the GC confound, came back `confound-robust` with GC in
+  units of 2**540. Below about 1e-162 they underflowed and every SMD read
+  +-inf; two groups of one huge equal value read nan; variance ratios read nan
+  in place of a number. Each column is now divided by one power of two before
+  any arithmetic, which is exact, so every result on ordinary data is
+  unchanged bit for bit.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
