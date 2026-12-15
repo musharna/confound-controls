@@ -481,3 +481,30 @@ def test_a_scalar_y_or_p_is_refused_by_name(y, p, name):
     )
     # Positive control: one-entry-per-sample sequences of the same values run.
     assert bootstrap_auroc([1, 0], [0.9, 0.1], n=10, seed=0) == AurocCI(1.0, 1.0, 1.0)
+
+
+# --- The "too few resamples" refusal counted positives as `y == 1` and
+# negatives as `y == 0`. scikit-learn scores the LARGER of two labels as the
+# positive class, so on {-1, 1} labels the message said n_neg=0, and on
+# {1, 2} it reported the negatives as positives and n_neg=0.
+
+
+@pytest.mark.parametrize(
+    ("y", "n_pos", "n_neg"),
+    [
+        ([1, -1, -1], 1, 2),
+        ([2, 1, 1], 1, 2),
+        ([True, False, False], 1, 2),
+        ([1, 0, 0], 1, 2),
+    ],
+    ids=["minus-one-one", "one-two", "bool", "zero-one"],
+)
+def test_too_few_resamples_counts_the_classes_scikit_learn_scored(y, n_pos, n_neg):
+    p = np.array([0.2, 0.8, 0.1])
+    with pytest.raises(ValueError, match=_too_few(1, 4, n_pos, n_neg)):
+        bootstrap_auroc(np.array(y), p, n=4, seed=3)
+    # Positive control: the same rows with a seed that keeps enough resamples
+    # give the same interval whatever the two labels are called.
+    assert bootstrap_auroc(np.array(y), p, n=4, seed=0) == bootstrap_auroc(
+        np.array([1, 0, 0]), p, n=4, seed=0
+    )

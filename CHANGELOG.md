@@ -28,6 +28,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 - `bootstrap_auroc` given a scalar `y` or `p` leaked a bare `IndexError:
   tuple index out of range`. It now raises `TypeError: y must be a sequence
   with one entry per sample, got a scalar 1` (or `p ...`).
+- `bootstrap_auroc`'s "only k of n bootstrap resamples contained both
+  classes" refusal counted `y == 1` as positives and `y == 0` as negatives.
+  scikit-learn scores the larger of the two labels as positive, so on
+  `{-1, 1}` labels the message said `n_neg=0`, and on `{1, 2}` it reported
+  the negatives as positives. It now counts the two labels scikit-learn
+  scored. The message text is otherwise unchanged.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and

@@ -76,7 +76,8 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
             )
     if y.shape[0] != p.shape[0]:
         raise ValueError(f"y has {y.shape[0]} entries, p has {p.shape[0]}")
-    if len(np.unique(y)) < 2:
+    classes = np.unique(y)
+    if len(classes) < 2:
         raise ValueError("AUROC needs both classes present in y")
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
@@ -96,11 +97,15 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
     # a run whose only resample missed a class then took percentiles of an
     # empty list and leaked IndexError. For odd n it also accepted 4 of 9.
     if 2 * len(stats) < n:
+        # roc_auc_score accepted y above, so it holds exactly two labels, and
+        # it scores the larger as positive. Counting `y == 1` and `y == 0`
+        # said n_neg=0 on {-1, 1} labels and swapped the classes on {1, 2}.
+        neg, pos = classes
         raise ValueError(
             f"only {len(stats)} of {n} bootstrap resamples contained both "
             f"classes; the interval would be built from too few replicates to "
-            f"mean anything (n_pos={int((y == 1).sum())}, "
-            f"n_neg={int((y == 0).sum())})"
+            f"mean anything (n_pos={int((y == pos).sum())}, "
+            f"n_neg={int((y == neg).sum())})"
         )
     lo, hi = np.percentile(stats, [2.5, 97.5])
     return AurocCI(float(point), float(lo), float(hi))
