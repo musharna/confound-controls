@@ -606,3 +606,152 @@ def test_a_multi_column_feature_is_refused_by_its_shape(side):
             conf_tr, conf_te, shaped["feature_train"], shaped["feature_test"], y_tr, y_te, n=40
         )
         assert res == reference
+
+
+# --- Table-driven properties ------------------------------------------------
+#
+# Hypothesis is not a locked dependency (tests/test_properties.py is skipped
+# without it), so the module's invariants are checked over a fixed table of
+# generated cases instead: few rows and many ties, so the resample floor, tied
+# scores and exact zeros are all reached, and both outcomes -- a result, or the
+# "too few replicates" refusal -- occur in the table (asserted below).
+
+_PROPERTY_SEEDS = range(24)
+_RESAMPLES = 20
+
+
+def _property_case(seed):
+    """Labels and two tied, correlated score vectors; sizes from 2 to 30 rows."""
+    rng = np.random.RandomState(1000 + seed)
+    # A quarter of the table has 2 to 4 rows, where a resample often misses a
+    # class and the replicate floor is reached.
+    rows = int(rng.randint(2, 5)) if seed % 4 == 0 else int(rng.randint(5, 31))
+    n_pos = int(rng.randint(1, rows))
+    y = np.r_[np.ones(n_pos, int), np.zeros(rows - n_pos, int)]
+    rng.shuffle(y)
+    base = np.round(y * rng.uniform(0, 2) + rng.normal(0, 1, rows), int(rng.randint(0, 3)))
+    aug = np.round(base + y * rng.uniform(-1, 1) + rng.normal(0, 0.5, rows), 1)
+    cap = [None, 0.0, 0.1, 0.5, np.inf][seed % 5]
+    return y, base, aug, int(rng.randint(0, 2**31 - 1)), cap
+
+
+def _delta_or_refusal(y, base, aug, **kwargs):
+    try:
+        return paired_delta_auroc(y, base, aug, **kwargs)
+    except ValueError as exc:
+        # The only refusal a two-class y can reach is the replicate floor, and
+        # its counts are the classes that are present.
+        n_neg, n_pos = np.unique(y, return_counts=True)[1]
+        assert str(exc).endswith(f"(n_pos={n_pos}, n_neg={n_neg})"), exc
+        assert str(exc).startswith("only "), exc
+        return None
+
+
+def test_the_property_table_reaches_both_outcomes():
+    # Positive control for the table itself: a table that only ever refused,
+    # or never did, would leave one branch of every property below untested.
+    outcomes = set()
+    for seed in _PROPERTY_SEEDS:
+        y, base, aug, rs, cap = _property_case(seed)
+        res = _delta_or_refusal(y, base, aug, n=_RESAMPLES, seed=rs, max_ci_width=cap)
+        outcomes.add("refused" if res is None else res.verdict)
+    assert {"refused", ADDS, NO_EFFECT, UNDERPOWERED} <= outcomes, outcomes
+
+
+@pytest.mark.parametrize("seed", _PROPERTY_SEEDS)
+def test_paired_delta_properties(seed):
+    y, base, aug, rs, cap = _property_case(seed)
+    kwargs = {"n": _RESAMPLES, "seed": rs, "max_ci_width": cap}
+    res = _delta_or_refusal(y, base, aug, **kwargs)
+    if res is None:
+        return
+
+    # An ordered interval of AUROC differences, from at least half the draws.
+    assert -1.0 <= res.lo <= res.hi <= 1.0
+    assert 0.0 <= res.auroc_base <= 1.0 and 0.0 <= res.auroc_augmented <= 1.0
+    assert res.delta == res.auroc_augmented - res.auroc_base
+    assert 0.0 <= res.p_delta_le_0 <= 1.0
+    assert _RESAMPLES <= 2 * res.n_resamples_used and res.n_resamples_used <= _RESAMPLES
+
+    # The verdict is a function of the interval and the cap, and nothing else.
+    if res.lo > 0:
+        expected = ADDS
+    elif res.hi < 0:
+        expected = HARMS
+    elif cap is not None and res.hi - res.lo > cap:
+        expected = UNDERPOWERED
+    else:
+        expected = NO_EFFECT
+    assert res.verdict == expected
+    assert res.excludes_zero == (res.verdict in (ADDS, HARMS))
+
+    # Deterministic: the same call is the same result.
+    assert paired_delta_auroc(y, base, aug, **kwargs) == res
+
+    # AUROC reads ranks only: scores replaced by their ranks, ties kept, give
+    # the same result exactly.
+    from scipy.stats import rankdata
+
+    assert paired_delta_auroc(y, rankdata(base), rankdata(aug), **kwargs) == res
+
+    # The labels' spelling does not matter, only their order.
+    for spelled in (2 * y - 1, y + 1, y.astype(bool), np.where(y == 1, "pos", "neg")):
+        assert paired_delta_auroc(spelled, base, aug, **kwargs) == res
+
+    # Paired: swapping the models replays the same resamples with every
+    # difference negated, so the interval reflects through zero.
+    swapped = paired_delta_auroc(y, aug, base, **kwargs)
+    assert swapped.n_resamples_used == res.n_resamples_used
+    assert (swapped.auroc_base, swapped.auroc_augmented) == (res.auroc_augmented, res.auroc_base)
+    assert swapped.delta == pytest.approx(-res.delta, abs=EXACT)
+    assert swapped.lo == pytest.approx(-res.hi, abs=EXACT)
+    assert swapped.hi == pytest.approx(-res.lo, abs=EXACT)
+    # P(d <= 0) + P(d >= 0) = 1 + P(d == 0).
+    assert res.p_delta_le_0 + swapped.p_delta_le_0 >= 1.0 - EXACT
+    if min(abs(res.lo), abs(res.hi)) > 1e-9:
+        mirrored = {ADDS: HARMS, HARMS: ADDS}.get(res.verdict, res.verdict)
+        assert swapped.verdict == mirrored
+
+    # A model compared with itself differs by exactly nothing.
+    same = paired_delta_auroc(y, base, base, **kwargs)
+    assert (same.delta, same.lo, same.hi, same.p_delta_le_0) == (0.0, 0.0, 0.0, 1.0)
+    assert same.verdict == NO_EFFECT
+    assert same.n_resamples_used == res.n_resamples_used
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_incremental_validity_properties(seed):
+    rng = np.random.RandomState(2000 + seed)
+    n_train, n_test, k = int(rng.randint(12, 60)), int(rng.randint(12, 60)), int(rng.randint(1, 4))
+    y_tr = np.arange(n_train) % 2
+    y_te = np.arange(n_test) % 2
+    rng.shuffle(y_tr)
+    rng.shuffle(y_te)
+    conf_tr = rng.normal(size=(n_train, k)) + y_tr[:, None] * rng.uniform(0, 1, k)
+    conf_te = rng.normal(size=(n_test, k)) + y_te[:, None] * rng.uniform(0, 1, k)
+    gain = rng.uniform(0, 2)
+    f_tr, f_te = gain * y_tr + rng.normal(size=n_train), gain * y_te + rng.normal(size=n_test)
+    kwargs = {"n": 30, "seed": int(rng.randint(0, 2**31 - 1))}
+
+    res = incremental_validity(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, **kwargs)
+    # It is exactly the paired delta of the two models' test predictions.
+    assert res == _iv_reference(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, **kwargs)
+    assert -1.0 <= res.lo <= res.hi <= 1.0
+
+    # Containers do not matter: lists, object arrays of floats and the feature
+    # as a column or a row are the same analysis.
+    as_lists = [a.tolist() for a in (conf_tr, conf_te, f_tr, f_te, y_tr, y_te)]
+    assert incremental_validity(*as_lists, **kwargs) == res
+    as_objects = [a.astype(object) for a in (conf_tr, conf_te, f_tr, f_te)]
+    assert incremental_validity(*as_objects, y_tr, y_te, **kwargs) == res
+    assert (
+        incremental_validity(conf_tr, conf_te, f_tr[:, None], f_te[None, :], y_tr, y_te, **kwargs)
+        == res
+    )
+
+    # Nor does the labels' spelling, as long as train and test spell them alike.
+    for spell in (lambda v: 2 * v - 1, lambda v: np.where(v == 1, "pos", "neg")):
+        relabelled = incremental_validity(
+            conf_tr, conf_te, f_tr, f_te, spell(y_tr), spell(y_te), **kwargs
+        )
+        assert relabelled == res
