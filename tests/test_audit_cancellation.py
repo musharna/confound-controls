@@ -97,17 +97,19 @@ def _kill_if_alive(pidfile: Path) -> None:
 # call had then touched nothing, and a call that seeded the global RNG still
 # passed. So the child sends the real SIGINT to itself from a probe that the
 # loop body itself calls: the 50th call of the loop's own `roc_auc_score`, of
-# its KD-tree `query`, or of a group label's `__hash__`. The probe only
-# counts and passes the call through. Every long call would run for minutes
+# its KD-tree `query`, or of grouped_delta_ci's per-resample `rng.choice`
+# (#46 indexes families once by np.unique codes, so the resample loop no longer
+# hashes a label; a `__hash__` probe never fired there, and 10**8 resamples ran
+# into the harness timeout). The probe only counts and passes the call through. Every long call would run for minutes
 # if left alone (10**7 resamples, 200 000 positives to match). A call that
 # returned anyway is reported as "returned", and the test fails on it.
 _INTERRUPT_CHILD = r"""
-import json, os, random, signal, sys
+import json, os, random, signal, sys, types
 sys.path.insert(0, sys.argv[1])
 import numpy as np
 from sklearn.metrics import roc_auc_score
 import confound_controls as cc
-from confound_controls import ablation, incremental, matching, metrics
+from confound_controls import ablation, incremental, matching, metrics, sequence
 
 PROBE = {"armed": False, "calls": 0, "fired": False}
 
@@ -132,10 +134,25 @@ class CountedTree(matching.cKDTree):
         return out
 matching.cKDTree = CountedTree
 
+# grouped_delta_ci draws each resample's families with its own RandomState's
+# `choice`. Rebind numpy in `sequence` only, so no other module's RNG is touched.
+class CountedRandomState(np.random.RandomState):
+    def choice(self, *args, **kwargs):
+        out = super().choice(*args, **kwargs)
+        tick()
+        return out
+_random = types.ModuleType("numpy_random_counted")
+_random.__dict__.update(np.random.__dict__)
+_random.RandomState = CountedRandomState
+_np = types.ModuleType("numpy_counted")
+_np.__dict__.update(np.__dict__)
+_np.random = _random
+sequence.np = _np
+
 class Group:
-    # A caller's own group label; grouped_delta_ci hashes one per draw.
+    # A caller's own group label object, beside the plain integers below.
     def __init__(self, v): self.v = v
-    def __hash__(self): tick(); return hash(self.v)
+    def __hash__(self): return hash(self.v)
     def __eq__(self, other): return isinstance(other, Group) and self.v == other.v
     def __lt__(self, other): return self.v < other.v
     def __repr__(self): return f"Group({self.v})"
