@@ -234,8 +234,21 @@ EXPECTED = {
 NAMES = sorted(EXPECTED)
 
 
+def _same(actual, expected):
+    """Floats to 1e-12, everything else (labels, ids, counts) exactly.
+
+    Not one `pytest.approx` over the whole tuple: with a relative tolerance,
+    pytest 9.2 raises TypeError on a str element (a verdict, a sequence)
+    instead of comparing it, where 9.1 compared it with ==.
+    """
+    return len(actual) == len(expected) and all(
+        a == pytest.approx(e, **TIGHT) if isinstance(e, float) else a == e
+        for a, e in zip(actual, expected)
+    )
+
+
 def _matches(name, summary):
-    return summary == pytest.approx(EXPECTED[name], **TIGHT)
+    return _same(summary, EXPECTED[name])
 
 
 @pytest.fixture
@@ -471,7 +484,7 @@ def _in_child(code, hash_seed):
 def test_string_keys_give_the_same_answer_in_every_process():
     here = _string_keyed_summary()
     # Positive control: string keys change nothing but the labels.
-    assert here[0] == pytest.approx(EXPECTED["evaluate_confound"], **TIGHT)
+    assert _same(here[0], EXPECTED["evaluate_confound"])
     assert here[1] == tuple(f"n{i}" for i in EXPECTED["match_negatives"][:-1])
     assert here[2] == pytest.approx(EXPECTED["grouped_delta_ci"], **TIGHT)
     assert here[3] == EXPECTED["dinucleotide_shuffle"][0]
