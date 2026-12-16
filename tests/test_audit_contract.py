@@ -779,31 +779,38 @@ def test_a_permutation_of_small_values_is_not_called_identical():
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="AurocCI accepts values outside [0, 1]; a percent-scale CI reads as confound-robust",
+    reason="AurocCI accepts values outside [0, 1]; with max_ci_width a percent CI reads inconclusive",
 )
 def test_an_auroc_interval_outside_0_1_is_refused():
     # Positive controls: a proper interval, including both ends of the range.
     assert cc.verdict(cc.AurocCI(0.70, 0.65, 0.75), 0.72) == cc.ROBUST
     assert cc.AurocCI(1.0, 0.0, 1.0) == cc.AurocCI(1.0, 0.0, 1.0)
-    # The same interval written in percent is no AUROC, and gets a verdict.
-    assert cc.verdict(cc.AurocCI(70.0, 65.0, 75.0), 0.72) == cc.ROBUST  # what the caller sees
+    # Since #45, recovery() refuses a percent AUROC, so the uncapped verdict is
+    # refused -- but by recovery's argument name, after the interval was built.
+    with pytest.raises(ValueError, match=r"^auroc must be an AUROC, a finite number in \[0, 1\]"):
+        cc.verdict(cc.AurocCI(70.0, 65.0, 75.0), 0.72)
+    # The width cap is checked before recovery, so the same kind of interval
+    # with max_ci_width still gets a verdict: what the caller sees.
+    assert cc.verdict(cc.AurocCI(70.0, 10.0, 90.0), 0.72, max_ci_width=0.5) == cc.INCONCLUSIVE
+    # The interval type is where the [0, 1] invariant belongs (as lo <= hi does).
     kind, value = _outcome(cc.AurocCI, 70.0, 65.0, 75.0)
     assert kind == "refused", (kind, value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="recovery accepts an anchor above 1 (a percent AUROC) and returns a near-zero ratio",
-)
 def test_recovery_refuses_an_anchor_that_is_not_an_auroc():
+    # Fixed on master by #45 (metrics.py:117); found independently by this
+    # audit, kept as a regression test with the whole refusal pinned.
     # Positive controls: inside (0.5, 1] the ratio is the documented one, exactly.
     assert cc.recovery(0.6, 0.72) == (0.6 - 0.5) / (0.72 - 0.5)
     assert cc.recovery(0.75, 1.0) == 0.5
     # 72.0 is the anchor 0.72 copied from a table in percent.
-    assert cc.recovery(0.6, 72.0) == pytest.approx(0.1 / 71.5)  # what the caller sees
     kind, value = _outcome(cc.recovery, 0.6, 72.0)
     assert kind == "refused", (kind, value)
+    assert str(value) == (
+        "anchor must be an AUROC, a finite number in [0, 1]; got 72.0. Recovery is a "
+        "ratio of distances from chance, so NaN, an infinity or a percentage would "
+        "rescale every verdict silently."
+    )
 
 
 @pytest.mark.xfail(
