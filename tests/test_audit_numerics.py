@@ -17,6 +17,8 @@ units" must give the same bits wherever the answer is scale-free.
 
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -200,10 +202,23 @@ _OVERLAP_NEG = np.linspace(-2, 2, 41).reshape(-1, 1)
 _OVERLAP_POS = np.linspace(-1.5, 2.5, 41).reshape(-1, 1)
 
 
+def _no_penalty():
+    """scikit-learn's spelling of "no penalty" for the installed version.
+
+    `penalty=None` was deprecated in 1.8 and removed in 1.10; 1.10 adds
+    `alpha` (the penalty strength) and deprecates `C`. `C=inf` means no penalty
+    from 1.3 (the declared floor) through 1.9 and gives the same fit as
+    `penalty=None`; `alpha=0` is its spelling from 1.10.
+    """
+    if "alpha" in inspect.signature(LogisticRegression).parameters:
+        return {"alpha": 0.0}
+    return {"C": np.inf}
+
+
 def _unpenalised_logit(pos, neg):
     x = np.vstack([pos, neg])
     y = np.r_[np.ones(len(pos)), np.zeros(len(neg))]
-    model = LogisticRegression(penalty=None, tol=1e-14, max_iter=100_000).fit(x, y)
+    model = LogisticRegression(**_no_penalty(), tol=1e-14, max_iter=100_000).fit(x, y)
     logit = model.decision_function(x)
     return logit[: len(pos)], logit[len(pos) :]
 
