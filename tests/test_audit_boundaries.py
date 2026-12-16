@@ -74,7 +74,9 @@ def test_the_refusal_detector_tells_a_package_raise_from_a_leaked_one():
     with pytest.raises(ValueError, match=r"^n must be at least 1 resample, got 0$") as own:
         cc.bootstrap_auroc([0, 1], [0.1, 0.9], n=0)
     assert _refused_by_package(own.value)
-    with pytest.raises(ValueError, match="zero-size array") as leaked:
+    # Not matched on numpy's wording, which is numpy's to change; the helper
+    # judges where the error was raised, not what it says.
+    with pytest.raises(ValueError) as leaked:
         np.max(np.array([]))
     assert not _refused_by_package(leaked.value)
 
