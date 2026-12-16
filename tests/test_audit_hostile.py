@@ -8,6 +8,12 @@ Tests marked `xfail(strict=True)` reproduce a defect that is still in the code:
 each fails today for the reason in its `reason`, and turns into an XPASS -- a
 failure under `strict` -- once the defect is fixed, so the marker has to come
 off with the fix. Nothing here edits the package.
+
+Five defects this file first recorded as xfails were fixed on master by the
+fail-loud audit (#45): complex cells in object arrays (match_negatives,
+incremental_validity, grouped_delta_ci), a NaN `recovery_threshold`, a NaN
+`max_ci_width`, and an AUROC or anchor outside [0, 1] in `recovery`. Their
+tests are plain regression tests now, each seen to fail on the code before #45.
 """
 
 from __future__ import annotations
@@ -303,28 +309,40 @@ def test_the_ablation_guard_does_not_depend_on_the_units_of_the_input():
     assert cc.assert_ablation_changed_input(np.ldexp(real, -30), np.ldexp(-real, -30)) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AurocCI and recovery accept values outside [0, 1]: an AUROC in percent "
-    "(50 +- 5, anchor 62.9), chance level, is classified confound-robust",
+_NOT_AN_AUROC = (
+    "must be an AUROC, a finite number in [0, 1]; got {}. Recovery is a ratio of "
+    "distances from chance, so NaN, an infinity or a percentage would rescale every "
+    "verdict silently."
 )
-def test_an_auroc_outside_0_1_is_refused():
+
+
+def test_recovery_and_verdict_refuse_an_auroc_in_percent():
+    # Recorded here as an xfail before #45 fixed it: the percent interval below
+    # was classified confound-robust.
     assert cc.verdict(cc.AurocCI(0.50, 0.45, 0.55), 0.629) == cc.DRIVEN  # positive control
     assert cc.recovery(0.75, 1.0) == 0.5
+    with pytest.raises(ValueError) as anchor:
+        cc.recovery(0.75, 62.9)
+    assert str(anchor.value) == "anchor " + _NOT_AN_AUROC.format(62.9)
+    with pytest.raises(ValueError) as point:
+        cc.verdict(cc.AurocCI(50.0, 45.0, 55.0), 0.629)
+    assert str(point.value) == "auroc " + _NOT_AN_AUROC.format(50.0)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="AurocCI checks only finite and lo <= hi, so AurocCI(50, 45, 55) constructs and "
+    "its excludes_chance is True for a chance-level interval given in percent",
+)
+def test_an_auroc_interval_outside_0_1_is_refused_at_construction():
+    assert cc.AurocCI(0.50, 0.45, 0.55).excludes_chance is False  # positive control
     with pytest.raises(ValueError, match="AurocCI"):
         cc.AurocCI(50.0, 45.0, 55.0)
-    with pytest.raises(ValueError, match="anchor"):
-        cc.recovery(0.75, 62.9)
 
 
 # --- wrong-type and wrong-shape input -----------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="match_negatives checks only the dtype for complex input, so an object array "
-    "of numpy complex scalars is matched on its real part with only a ComplexWarning",
-)
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
 def test_match_negatives_refuses_complex_values_in_an_object_array(method):
     pos = [1 + 5j, 2 + 5j, 3 + 5j]
@@ -346,8 +364,9 @@ def test_match_negatives_refuses_complex_values_in_an_object_array(method):
         method=method,
     )
     assert as_object == as_float
-    with _quiet(), pytest.raises(ValueError, match="pos_vecs is complex"):
+    with _quiet(), pytest.raises(ValueError) as in_object:
         cc.match_negatives(_obj(pos)[:, None], ids, _obj(neg)[:, None], method=method)
+    assert str(in_object.value) == str(refused.value)
 
 
 def _incremental_data():
@@ -356,11 +375,6 @@ def _incremental_data():
     return rs.normal(size=(40, 1)), rs.normal(size=(40, 1)), rs.normal(size=40), y
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="incremental_validity checks only the dtype for complex input, so an object "
-    "array of numpy complex scalars is fitted on its real part",
-)
 def test_incremental_validity_refuses_complex_values_in_an_object_array():
     x, x_test, feature, y = _incremental_data()
     with pytest.raises(ValueError) as refused:
@@ -371,15 +385,11 @@ def test_incremental_validity_refuses_complex_values_in_an_object_array():
     expected = cc.incremental_validity(x, x_test, feature, feature, y, y, n=50)
     as_object = cc.incremental_validity(x, x_test, feature.astype(object), feature, y, y, n=50)
     assert as_object == expected  # positive control
-    with _quiet(), pytest.raises(ValueError, match="feature_train is complex"):
+    with _quiet(), pytest.raises(ValueError) as in_object:
         cc.incremental_validity(x, x_test, _obj(feature + 1j), feature, y, y, n=50)
+    assert str(in_object.value) == str(refused.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="grouped_delta_ci checks only the dtype for complex input, so an object array "
-    "of numpy complex scalars is bootstrapped on its real part",
-)
 def test_grouped_delta_ci_refuses_complex_values_in_an_object_array():
     real = np.r_[np.full(6, 1.0), np.full(6, 2.0)]
     ko = np.zeros(12)
@@ -391,8 +401,9 @@ def test_grouped_delta_ci_refuses_complex_values_in_an_object_array():
     )
     expected = cc.grouped_delta_ci(real, ko, groups, n=50)
     assert cc.grouped_delta_ci(real.astype(object), ko, groups, n=50) == expected
-    with _quiet(), pytest.raises(ValueError, match="real is complex"):
+    with _quiet(), pytest.raises(ValueError) as in_object:
         cc.grouped_delta_ci(_obj(real + 1j), ko, groups, n=50)
+    assert str(in_object.value) == str(refused.value)
 
 
 @pytest.mark.xfail(
@@ -578,18 +589,19 @@ def test_a_negative_attempt_count_is_refused():
 
 # --- non-finite and out-of-range parameters -----------------------------------
 
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="verdict compares recovery >= recovery_threshold, False for NaN, so a NaN "
-    "threshold turns a fully recovered result into 'partial'",
+_NAN_THRESHOLD = (
+    " is NaN; every comparison with NaN is False, so it would decide every result "
+    "the same way without saying so"
 )
+
+
 def test_a_nan_recovery_threshold_is_refused():
     ci = cc.AurocCI(0.9, 0.85, 0.95)
     assert cc.verdict(ci, 0.9) == cc.ROBUST  # positive control
     assert cc.verdict(ci, 0.9, recovery_threshold=1.0) == cc.ROBUST
-    with pytest.raises(ValueError, match="recovery_threshold"):
+    with pytest.raises(ValueError) as refused:
         cc.verdict(ci, 0.9, recovery_threshold=float("nan"))
+    assert str(refused.value) == "recovery_threshold" + _NAN_THRESHOLD
 
 
 _rs = np.random.RandomState(0)
@@ -599,11 +611,6 @@ _W_CLOSE = _WP + _rs.normal(scale=0.05, size=40)  # a delta that straddles zero
 _W_OTHER = _rs.uniform(size=40)  # unrelated scores: the ablation leaves nothing
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="max_ci_width is compared with '>', False for NaN, so a NaN width silently "
-    "turns the opt-in inconclusive/underpowered guard off",
-)
 @pytest.mark.parametrize(
     "call, wide, narrow",
     [
@@ -628,8 +635,9 @@ _W_OTHER = _rs.uniform(size=40)  # unrelated scores: the ablation leaves nothing
 def test_a_nan_max_ci_width_is_refused(call, wide, narrow):
     assert call(None) == narrow  # positive control: off
     assert call(0.01) == wide  # positive control: on
-    with pytest.raises(ValueError, match="max_ci_width"):
+    with pytest.raises(ValueError) as refused:
         call(float("nan"))
+    assert str(refused.value) == "max_ci_width" + _NAN_THRESHOLD
 
 
 # --- seeds the PRNG takes but the retry arithmetic cannot use -----------------
