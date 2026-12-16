@@ -202,20 +202,29 @@ def test_bootstrap_auroc_refuses_too_few_two_class_resamples_with_the_class_coun
 
 
 @pytest.mark.parametrize(
-    "auroc, anchor",
-    [(float("nan"), 0.9), (0.8, float("nan")), (float("inf"), 0.9), (0.8, float("-inf"))],
+    "auroc, anchor, arg, value",
+    [
+        (float("nan"), 0.9, "auroc", "nan"),
+        (0.8, float("nan"), "anchor", "nan"),
+        (float("inf"), 0.9, "auroc", "inf"),
+        (0.8, float("-inf"), "anchor", "-inf"),
+        (-0.1, 0.9, "auroc", "-0.1"),
+        (0.8, 62.9, "anchor", "62.9"),  # a percentage, not an AUROC
+    ],
 )
-def test_recovery_refuses_a_non_finite_auroc_or_anchor_naming_both(auroc, anchor):
+def test_recovery_refuses_a_non_auroc_by_argument_name(auroc, anchor, arg, value):
     _refuses(
         ValueError,
-        f"recovery needs a finite AUROC and anchor; got auroc={auroc}, anchor={anchor}. "
-        f"A NaN AUROC is no measurement (recent scikit-learn returns one when the labels hold "
-        f"a single class), and an infinite one is not an AUROC.",
+        f"{arg} must be an AUROC, a finite number in [0, 1]; got {value}. Recovery is a ratio "
+        f"of distances from chance, so NaN, an infinity or a percentage would rescale every "
+        f"verdict silently.",
         cc.recovery,
         auroc,
         anchor,
     )
+    # Both ends of [0, 1] are AUROCs.
     assert cc.recovery(0.75, 1.0) == 0.5
+    assert cc.recovery(0.0, 1.0) == -1.0
 
 
 @pytest.mark.parametrize("anchor", [0.5, 0.3])
@@ -1255,8 +1264,10 @@ def test_grouped_delta_ci_refusals_name_the_bad_argument(args, kwargs, exc_type,
 
 
 # =====================================================================================
-# Defects found by this audit. Each is xfail(strict=True); each asserts the
-# behaviour a fix must produce, after a positive control on the valid path.
+# Defects found by this audit. Each open one is xfail(strict=True) and asserts
+# the behaviour a fix must produce, after a positive control on the valid path.
+# Those fixed since (#45) keep their test, without the marker, pinned to the
+# fix's exact message.
 # =====================================================================================
 
 
@@ -1268,14 +1279,8 @@ def _object_complex(values):
     return out
 
 
-@pytest.mark.filterwarnings("ignore::numpy.exceptions.ComplexWarning")
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="match_negatives checks only the dtype for complex input, so numpy complex scalars in an "
-    "object array are matched on their real part (both methods; 'propensity' casts before "
-    "propensity_logit's per-cell check can see them)",
-)
+# Fixed in #45: the check looked only at the dtype, so complex cells in an
+# object array were matched on their real part, with only a ComplexWarning.
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
 def test_match_negatives_refuses_complex_values_held_in_an_object_array(method):
     pos = [[0.0], [1.0], [2.0]]
@@ -1284,9 +1289,9 @@ def test_match_negatives_refuses_complex_values_held_in_an_object_array(method):
     assert ok.complete and ok.n_matched == 3
     # Real parts equal the valid input; the imaginary parts separate the groups.
     bad = _object_complex(np.array(neg) + 50j)
-    _refuses_naming(
-        (ValueError,),
-        ["neg_vecs", "complex"],
+    _refuses(
+        ValueError,
+        "neg_vecs is complex; casting it to float would drop the imaginary part",
         cc.match_negatives,
         pos,
         list("abcdef"),
@@ -1295,20 +1300,14 @@ def test_match_negatives_refuses_complex_values_held_in_an_object_array(method):
     )
 
 
-@pytest.mark.filterwarnings("ignore::numpy.exceptions.ComplexWarning")
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="grouped_delta_ci checks only the dtype for complex scores, so numpy complex scalars in an "
-    "object array are bootstrapped on their real part",
-)
+# Fixed in #45 (as above, for the scores).
 def test_grouped_delta_ci_refuses_complex_scores_held_in_an_object_array():
     assert cc.grouped_delta_ci([2.0] * 5, [1.0] * 5, _GROUPS, n=50, seed=0) == cc.GroupedDelta(
         1.0, 1.0, 1.0, 5
     )
-    _refuses_naming(
-        (ValueError,),
-        ["real", "complex"],
+    _refuses(
+        ValueError,
+        "real is complex; casting it to float would drop the imaginary part",
         cc.grouped_delta_ci,
         _object_complex([2 + 9j] * 5),
         [1.0] * 5,
@@ -1317,19 +1316,17 @@ def test_grouped_delta_ci_refuses_complex_scores_held_in_an_object_array():
     )
 
 
-@pytest.mark.filterwarnings("ignore::numpy.exceptions.ComplexWarning")
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity checks only the dtype for complex input, so numpy complex scalars in "
-    "an object array are fitted on their real part",
-)
+# Fixed in #45 (as above, for the feature).
 def test_incremental_validity_refuses_complex_values_held_in_an_object_array():
     data = list(_incremental_data())
     assert cc.incremental_validity(*data, n=20).verdict == cc.ADDS
     data[2] = _object_complex(np.asarray(data[2]) + 1j * np.arange(20))
-    _refuses_naming(
-        (ValueError,), ["feature_train", "complex"], cc.incremental_validity, *data, n=20
+    _refuses(
+        ValueError,
+        "feature_train is complex; casting it to float would drop the imaginary part",
+        cc.incremental_validity,
+        *data,
+        n=20,
     )
 
 
@@ -1541,30 +1538,30 @@ def test_standardized_mean_differences_refuses_non_finite_confounds_by_name(bad)
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a NaN max_smd is not refused: evaluate_confound reports 'matching did not balance 'gc': "
-    "|SMD| = 0.000 ... exceeds nan', blaming a perfectly balanced match",
-)
+# Fixed in #45: a NaN max_smd made evaluate_confound report "matching did not
+# balance 'gc': |SMD| = 0.000 ... exceeds nan", blaming a balanced match.
 def test_evaluate_confound_refuses_a_nan_max_smd_by_name():
     _assert_frame_scores_robust()
     df, probs = _frame()
-    # Today's refusal already says "pass max_smd=None" as advice, so the check
-    # is that the match is not blamed and the NaN is.
-    exc = _raised(_evaluate, df, probs, max_smd=float("nan"))
-    assert type(exc) is ValueError, repr(exc)
-    assert "did not balance" not in str(exc), str(exc)
-    assert "max_smd" in str(exc) and "nan" in str(exc)
+    _refuses(
+        ValueError,
+        "max_smd is NaN; every comparison with NaN is False, so it would decide every result the same way without saying so",
+        _evaluate,
+        df,
+        probs,
+        max_smd=float("nan"),
+    )
+    # And on the report itself, by its own parameter name.
+    _refuses(
+        ValueError,
+        "threshold is NaN; every comparison with NaN is False, so it would decide every result the same way without saying so",
+        _balanced_report().require_balanced,
+        float("nan"),
+    )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a NaN recovery_threshold or max_ci_width is silently ignored (every comparison with NaN "
-    "is False): verdict turns a robust result into 'partial', and max_ci_width=nan behaves as None "
-    "in verdict, ablation_control and paired_delta_auroc",
-)
+# Fixed in #45: every comparison with NaN is False, so a NaN recovery_threshold
+# turned a robust verdict into "partial" and max_ci_width=nan behaved as None.
 @pytest.mark.parametrize(
     "case", ["verdict-threshold", "verdict-width", "ablation-width", "paired-width"]
 )
@@ -1604,7 +1601,13 @@ def test_nan_thresholds_are_refused_by_name(case):
     fn, args, kwargs, expected, param = calls[case]
     out = fn(*args, **kwargs)
     assert (out if isinstance(out, str) else out.verdict) == expected
-    _refuses_naming((ValueError,), [param], fn, *args, **{**kwargs, param: float("nan")})
+    _refuses(
+        ValueError,
+        f"{param} is NaN; every comparison with NaN is False, so it would decide every result the same way without saying so",
+        fn,
+        *args,
+        **{**kwargs, param: float("nan")},
+    )
 
 
 @pytest.mark.xfail(
@@ -1648,19 +1651,22 @@ def test_incremental_validity_refuses_a_short_y_train_by_name():
     _refuses_naming((ValueError,), ["y_train"], cc.incremental_validity, *data, n=20)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="evaluate_confound silently drops rows whose label is neither 0 nor 1 (a 2, a NaN): they "
-    "are in neither class, and the result is returned as if they were not in the frame",
-)
-@pytest.mark.parametrize("bad_label", [2, np.nan])
-def test_evaluate_confound_refuses_labels_outside_0_1(bad_label):
+# Fixed in #45: rows labelled neither 0 nor 1 were dropped without a word.
+@pytest.mark.parametrize("bad_label, shown", [(2, "2.0"), (np.nan, "nan")])
+def test_evaluate_confound_refuses_labels_outside_0_1(bad_label, shown):
     _assert_frame_scores_robust()
     df, probs = _frame()
     df["label"] = df["label"].astype(float)
     df.loc[14, "label"] = bad_label
-    _refuses_naming((ValueError,), ["label"], _evaluate, df, probs)
+    _refuses(
+        ValueError,
+        f"confound: 1 row(s) of 'label' are neither 0 nor 1 (e.g. [{shown}]). Such a row is "
+        f"neither a positive nor a negative and would be left out of the match and the "
+        f"evaluation; drop or relabel it first.",
+        _evaluate,
+        df,
+        probs,
+    )
 
 
 @pytest.mark.xfail(
