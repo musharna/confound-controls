@@ -411,16 +411,27 @@ def test_mapping_order_and_frame_column_order_do_not_change_results():
     ),
 )
 def test_a_nan_seed_is_refused_or_reproducible():
+    # Every base but the last (T) is always followed by T, so the first
+    # attempt's last-edge tree is always connected and the shuffle never
+    # retries (pinned below). It must not: a retry reseeds from `nan + 7919*k`,
+    # a temporary whose address -- so whose hash -- is usually reused, so every
+    # NaN seed whose first attempt failed collapsed onto one result. With SEQ,
+    # which fails its first attempt on ~3 seeds in 4, all 20 NaNs collapsed
+    # about one run in 400 and this strict xfail XPASSed on CI (Python 3.14).
+    seq = "GCTTTATGTATTTTTCTATTATTTTTATTGTCTT"
+    attempts = {cc.dinucleotide_shuffle(seq, s).attempts for s in range(200)}
+    assert attempts == {1}
     # Positive control: a finite float seed is reproducible, and shuffles
     # exactly as the equal int (random.Random seeds both by the value 7).
-    assert cc.dinucleotide_shuffle(SEQ, 7.0) == cc.dinucleotide_shuffle(SEQ, 7)
-    expected = "ACAATAGGCGCACCTTATTGCAGCGAAACGCATTGGTCTG"
-    assert cc.dinucleotide_shuffle(SEQ, 7.0).sequence == expected
+    assert cc.dinucleotide_shuffle(seq, 7.0) == cc.dinucleotide_shuffle(seq, 7)
+    assert cc.dinucleotide_shuffle(seq, 7.0) == cc.ShuffleResult(
+        "GTTATTATATTTTTCTTCTTGCTGTTATTATTTT", True, 1
+    )
     # The same input, NaN, held in distinct float objects as a caller reading a
     # column with missing values would: either a refusal, or one answer.
     nans = [float("nan") for _ in range(20)]
     try:
-        results = {cc.dinucleotide_shuffle(SEQ, s) for s in nans}
+        results = {cc.dinucleotide_shuffle(seq, s) for s in nans}
     except (TypeError, ValueError):
         return
     assert len(results) == 1, f"one NaN seed gave {len(results)} different shuffles"
