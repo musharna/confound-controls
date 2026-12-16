@@ -10,11 +10,13 @@ turned into an exception, and checks two things:
 - the valid paths, on realistic inputs, raise no warning at all -- not a
   DeprecationWarning, ResourceWarning, RuntimeWarning or a library
   FutureWarning -- and return exactly the pinned result; and
-- where a warning IS the only sign that something went wrong (numpy's
-  ComplexWarning on a cast that drops data, an overflow that zeroes an SMD,
-  a deprecated stdlib seeding path), the defect is recorded as a strict xfail
-  whose `raises=` names the exception it fails with today, so it is seen to
-  fail for the stated reason and turns into an XPASS the day it is fixed.
+- where a warning IS the only sign that something went wrong (an overflow
+  that zeroes an SMD, a deprecated stdlib seeding path), the defect is
+  recorded as a strict xfail whose `raises=` names the exception it fails with
+  today, so it is seen to fail for the stated reason and turns into an XPASS
+  the day it is fixed. The ComplexWarning cases (a cast that dropped the
+  imaginary part of complex cells in an object array) were fixed in #45 and
+  are kept as plain regression tests.
 
 Every pinned value below was computed on both CI Pythons (3.10 and 3.13)
 against their locked dependency versions and is identical on each.
@@ -54,7 +56,6 @@ from confound_controls import (
 
 pytestmark = pytest.mark.filterwarnings("error")
 
-ComplexWarning = np.exceptions.ComplexWarning
 _COMPLEX = "is complex; casting it to float would drop the imaginary part$"
 
 
@@ -439,10 +440,13 @@ def test_the_ablation_input_guard_is_silent_on_every_dtype_pair():
         cc.assert_ablation_changed_input(np.array([1.0, np.nan]), np.array([1.0, np.nan]))
 
 
-# --- defects: a warning is the only sign something went wrong ---------------
+# --- complex cells in an object array: regression tests ---------------------
 #
-# Each test below is a strict xfail whose `raises=` is the exception it fails
-# with today, so it is seen to fail for the stated reason and not some other.
+# These four began as strict xfails (raises=ComplexWarning): each entry point
+# refused a complex ndarray by its dtype only, so an object array of complex
+# scalars was cast to its real part with nothing but numpy's ComplexWarning to
+# say so. #45 fixed all three guards to look at each cell; the tests now hold
+# that fix in place, under warnings-as-errors.
 
 
 def _object_complex(values, imag=1.0):
@@ -460,12 +464,6 @@ def _as_object(values):
     return a.astype(object)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ComplexWarning,
-    reason="match_negatives refuses a complex ndarray by dtype only; an object array of "
-    "complex scalars is cast to its real part with only a ComplexWarning, and matched",
-)
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
 def test_match_negatives_refuses_complex_values_in_an_object_array(method):
     pos, ids, neg = _match_inputs()
@@ -476,19 +474,13 @@ def test_match_negatives_refuses_complex_values_in_an_object_array(method):
         want,
         [],
     )
-    # The defect: with an imaginary part the caller sees a MatchResult made on
+    # Regression: with an imaginary part the caller saw a MatchResult made on
     # the real parts (and, with -W error, numpy's ComplexWarning) instead of
     # the refusal a complex ndarray gets.
     with pytest.raises(ValueError, match="^pos_vecs " + _COMPLEX):
         cc.match_negatives(_object_complex(pos), ids, _as_object(neg), method=method)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ComplexWarning,
-    reason="evaluate_confound on an object column of complex confounds raises numpy's "
-    "ComplexWarning (from match_negatives' cast) under -W error, not its own refusal",
-)
 def test_evaluate_confound_refuses_a_complex_object_column_under_warnings_as_errors():
     df, prob = _battery_frame()
     kw = {"max_smd": None, "bootstrap_n": 200}
@@ -497,18 +489,14 @@ def test_evaluate_confound_refuses_a_complex_object_column_under_warnings_as_err
     as_object = df.assign(gc=pd.Series(_as_object(df.gc), dtype=object))
     assert _recorded(cc.evaluate_confound, as_object, prob, ["gc"], 0.8, **kw) == (want, [])
     cplx = df.assign(gc=pd.Series(_object_complex(df.gc), dtype=object))
-    # tests/test_balance.py accepts either message; without -W error the
-    # balance check refuses it, after the match was made on the real parts.
+    # Regression: under -W error this raised numpy's ComplexWarning from
+    # match_negatives' cast; without it, the balance check refused it only
+    # after the match was made on the real parts. tests/test_balance.py
+    # accepts either message, and so does this.
     with pytest.raises(ValueError, match="^(unmatched: pos|pos_vecs) " + _COMPLEX):
         cc.evaluate_confound(cplx, prob, ["gc"], 0.8, **kw)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ComplexWarning,
-    reason="incremental_validity refuses a complex ndarray by dtype only; an object array "
-    "of complex scalars is fitted on its real part with only a ComplexWarning",
-)
 @pytest.mark.parametrize(
     "name", ["X_train_confounds", "X_test_confounds", "feature_train", "feature_test"]
 )
@@ -533,12 +521,6 @@ def test_incremental_validity_refuses_complex_values_in_an_object_array(name):
         run(**{name: _object_complex(args[name])})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ComplexWarning,
-    reason="grouped_delta_ci refuses a complex ndarray by dtype only; an object array of "
-    "complex scalars is bootstrapped on its real part with only a ComplexWarning",
-)
 @pytest.mark.parametrize("name", ["real", "ko"])
 def test_grouped_delta_ci_refuses_complex_values_in_an_object_array(name):
     scores = {
@@ -555,6 +537,13 @@ def test_grouped_delta_ci_refuses_complex_values_in_an_object_array(name):
     cplx = {**scores, name: _object_complex(scores[name])}
     with pytest.raises(ValueError, match=f"^{name} " + _COMPLEX):
         cc.grouped_delta_ci(**cplx, groups=groups, n=300, seed=2)
+
+
+# --- open defects: strict xfails -------------------------------------------
+#
+# Each test below is a strict xfail whose `raises=` is the exception it fails
+# with today, so it is seen to fail for the stated reason and not some other,
+# and turns into a strict XPASS failure the day its bug is fixed.
 
 
 @pytest.mark.parametrize(
