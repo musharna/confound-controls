@@ -318,6 +318,33 @@ def test_grouped_delta_ci_is_pinned_at_its_defaults():
     assert grouped_delta_ci(_REAL, _KO, _FAMILY, n=2000, seed=42, min_groups=5) == _PINNED
 
 
+def test_grouped_delta_ci_resamples_each_familys_rows_in_row_order():
+    # The family index is one stable argsort of np.unique's codes. An unstable
+    # sort draws the same rows in another order, and a float mean of the same
+    # values in another order can differ in the last bit, so the interval
+    # changes. Reference by hand: each family's rows found one by one, in row
+    # order, then the same draws as the function. 400 rows in 7 families is
+    # far past the 16 elements below which numpy's quicksort is an insertion
+    # sort, and so stable by accident.
+    rs = np.random.RandomState(1)
+    rows = 400
+    groups = rs.randint(0, 7, rows)
+    real, ko = rs.normal(size=rows), rs.normal(size=rows)
+    d = real - ko
+    families = sorted(set(groups.tolist()))
+    rows_of = [[i for i in range(rows) if groups[i] == g] for g in families]
+    draws = np.random.RandomState(42)
+    stats = []
+    for _ in range(200):
+        drawn = draws.choice(len(families), len(families), replace=True)
+        stats.append(float(d[[i for k in drawn for i in rows_of[k]]].mean()))
+    lo, hi = np.percentile(stats, [2.5, 97.5])
+    expected = GroupedDelta(float(d.mean()), float(lo), float(hi), 7)
+    assert grouped_delta_ci(real, ko, groups, n=200) == expected
+    # Positive control: relabelling the families (same partition) changes nothing.
+    assert grouped_delta_ci(real, ko, groups * 10 + 3, n=200) == expected
+
+
 def test_five_families_clear_the_default_bar_and_four_do_not():
     # min_groups defaults to 5 and refuses FEWER families than that, so exactly
     # 5 is enough. The 11 deltas of these five sum to -166.

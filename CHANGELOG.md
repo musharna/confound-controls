@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `grouped_delta_ci` indexed families with one pass over every row per family
+  (`flatnonzero(codes == k)`), O(rows x families): 4,000 unclustered rows
+  scanned 16 million elements, 10**6 rows would scan 10**12. One stable
+  argsort of `np.unique`'s codes now lists every family's rows in
+  O(n log n). Each family's rows keep their row order, so every interval is
+  unchanged to the bit (checked against the previous code on NaN, object,
+  datetime and 2-D labels).
+
 - `assert_ablation_changed_input` crashed on object input whose cells do not
   compare to a bool, whether or not the ablation had changed anything: a
   pandas string or nullable column with a missing value (`pd.NA`) leaked

@@ -382,7 +382,15 @@ def grouped_delta_ci(
         )
 
     rng = np.random.RandomState(seed)
-    rows_of = [np.flatnonzero(codes == k) for k in range(len(uniq))]
+    # One stable sort of the codes lists every family's rows in O(n log n).
+    # `flatnonzero(codes == k)` per family passed over every row once per
+    # family, O(rows * families): 10**12 element tests for 10**6 unclustered
+    # rows. Stable, so each family's rows stay in ascending order and every
+    # resample concatenates exactly the rows, in exactly the order, it did.
+    order = np.argsort(codes, kind="stable")
+    # Every code in range(len(uniq)) occurs, so bincount has one count per
+    # family; [:-1] drops the end offset, so there is one slice per family.
+    rows_of = np.split(order, np.cumsum(np.bincount(codes))[:-1])
     stats = []
     for _ in range(n):
         # choice(k, k) draws the same indices choice(uniq, k) did, so every
