@@ -5,7 +5,7 @@ Every example, quoted number, quoted message, default and verdict vocabulary
 the docs show is executed or recomputed here, and compared with the doc's own
 text where the doc states a value, so the prose cannot move without a red test.
 
-Three places where the docs and the code disagree are kept as strict xfails at
+Two places where the docs and the code disagree are kept as strict xfails at
 the bottom of this file; each names the file and line of the code at fault.
 """
 
@@ -484,8 +484,11 @@ def test_the_shuffle_is_deterministic_across_hash_seeds_that_do_reorder_a_set():
     Here each child gets a different, explicit hash seed, and the control below
     shows those seeds do reorder `set(graph)` -- the bug's mechanism -- so the
     agreement is evidence, not an accident of one hash seed.
+
+    The seeds are found on the running interpreter, not hardcoded: str hashing,
+    and so set order under a given PYTHONHASHSEED, differs between Python
+    versions (seeds 0, 2, 3, 5 give four orders on 3.13 and three on 3.10).
     """
-    seeds = ("0", "2", "3", "5")
     set_order = (
         "from collections import defaultdict\n"
         f"s = {SEQ!r}\n"
@@ -508,7 +511,17 @@ def test_the_shuffle_is_deterministic_across_hash_seeds_that_do_reorder_a_set():
             env=_subprocess_env(PYTHONHASHSEED=h),
         ).stdout.strip()
 
-    assert len({run(set_order, h) for h in seeds}) == 4
+    seeds, orders = [], set()
+    for h in map(str, range(32)):
+        order = run(set_order, h)
+        if order not in orders:
+            seeds.append(h)
+            orders.add(order)
+        if len(seeds) == 4:
+            break
+    # The control: at least two hash seeds really do reorder the vertex set,
+    # or this test could not have caught the set(graph) bug at all.
+    assert len(orders) >= 2, orders
     outputs = {run(shuffle, h) for h in seeds}
     assert outputs == {dinucleotide_shuffle(SEQ, 7).sequence}
 
@@ -688,9 +701,10 @@ _CHANGELOG_CASES = [
         lambda: match_negatives(np.zeros((2, 1)), [0, 1, 2], np.zeros((3, 1))),
     ),
     (
-        "recovery needs a finite AUROC and anchor; got ",
+        # The CHANGELOG's own example: an anchor given as a percentage.
+        "anchor must be an AUROC, a finite number in [0, 1]; got 62.9.",
         ValueError,
-        lambda: verdict(AurocCI(0.9, 0.85, 0.95), anchor=float("nan")),
+        lambda: verdict(AurocCI(0.9, 0.85, 0.95), anchor=62.9),
         lambda: verdict(AurocCI(0.9, 0.85, 0.95), anchor=0.9),
     ),
     (
@@ -742,21 +756,28 @@ def test_changelog_rng_type_error_names_the_three_supported_kinds():
     assert sample_control_span(10, 2, [], rng=random.Random(0)).disjoint
 
 
-def test_changelog_numpy_complex_object_column_is_refused_at_the_balance_check():
-    # "an object column holding complex values, which `match_negatives` casts
-    # to its real part, used to return a result and now raises at the balance
-    # check (`unmatched: pos is complex; ...`)" -- true for numpy complex scalars.
-    assert "(`unmatched: pos is complex; ...`)" in CHANGELOG
+@pytest.mark.parametrize(
+    "cell", [np.complex128, lambda v: complex(v, 0.0)], ids=["numpy-complex", "python-complex"]
+)
+def test_changelog_complex_cells_in_an_object_column_are_refused_by_name(cell):
+    # "an object array holding numpy complex scalars ... was cast to its real
+    # part with only a `ComplexWarning`, and one holding Python `complex` leaked
+    # the cast's bare `TypeError`. They now look at each cell ... and raise
+    # `ValueError: pos_vecs is complex; casting it to float would drop the
+    # imaginary part`." The Python-complex case was a strict xfail in this file
+    # until #45 fixed it.
+    quoted = "pos_vecs is complex; casting it to float would drop the imaginary part"
+    assert f"`ValueError: {quoted}`" in _flat(CHANGELOG)
     df, probs = _frame()
-    df["gc"] = pd.Series([np.complex128(v) for v in df["gc"]], dtype=object)
+    complex_df = df.assign(gc=pd.Series([cell(v) for v in df["gc"]], dtype=object))
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", _COMPLEX_WARNING)
+        warnings.simplefilter("error", _COMPLEX_WARNING)  # no silent real-part cast
         with pytest.raises(ValueError) as info:
-            evaluate_confound(df, probs, ["gc"], 0.9, name="gc")
-    assert str(info.value).startswith("unmatched: pos is complex; ")
+            evaluate_confound(complex_df, probs, ["gc"], 0.9, name="gc")
+    assert str(info.value) == quoted
     # Positive control: the same values as real floats in an object column work.
-    df["gc"] = pd.Series([float(v.real) for v in df["gc"]], dtype=object)
-    assert evaluate_confound(df, probs, ["gc"], 0.9, name="gc").verdict == cc.ROBUST
+    real_df = df.assign(gc=pd.Series([float(v) for v in df["gc"]], dtype=object))
+    assert evaluate_confound(real_df, probs, ["gc"], 0.9, name="gc").verdict == cc.ROBUST
 
 
 def test_changelog_grouped_delta_refuses_a_purely_imaginary_effect():
@@ -774,8 +795,15 @@ def test_changelog_grouped_delta_refuses_a_purely_imaginary_effect():
 # ---------------------------------------------------------------------------
 
 
+class DocsDrift(AssertionError):
+    """The one failure each xfail below expects. A broken positive control
+    raises a plain AssertionError, which `raises=DocsDrift` does not accept, so
+    it fails the run instead of passing as the expected failure."""
+
+
 @pytest.mark.xfail(
     strict=True,
+    raises=DocsDrift,
     reason="verdict() calls an interval entirely below chance confound-robust when "
     "the point estimate lies above it; README defines that interval as inverted",
 )
@@ -783,7 +811,7 @@ def test_an_interval_entirely_below_chance_is_never_called_robust():
     # README's table: confound-robust needs "the interval clears chance";
     # inverted is "the interval clears chance from BELOW". CHANGELOG: a point
     # outside its interval is still accepted, "which a percentile bootstrap can
-    # produce". metrics.py:148 tests recovery(ci.point) and excludes_chance
+    # produce". metrics.py:157 tests recovery(ci.point) and excludes_chance
     # (either side) before it looks at which side.
     table = _verdict_table()
     assert "clears chance from BELOW" in table["inverted"]
@@ -793,17 +821,19 @@ def test_an_interval_entirely_below_chance_is_never_called_robust():
     assert verdict(AurocCI(0.52, 0.515, 0.53), anchor=0.52) == cc.ROBUST
     below = AurocCI(point=0.52, lo=0.40, hi=0.49)
     assert below.hi < 0.5 and below.excludes_chance
-    assert verdict(below, anchor=0.52) == cc.INVERTED  # returns confound-robust
+    got = verdict(below, anchor=0.52)
+    if got != cc.INVERTED:
+        raise DocsDrift(f"interval {below} entirely below chance read as {got!r}")
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=TypeError,
+    raises=DocsDrift,
     reason="README verdict table offers inconclusive 'opt in via max_ci_width', but "
     "run_battery/evaluate_confound take no max_ci_width, so the battery can never return it",
 )
 def test_the_battery_can_opt_in_to_inconclusive_as_the_verdict_table_says():
-    # battery.py:48-66 has no max_ci_width parameter and battery.py:161 calls
+    # battery.py:49-67 has no max_ci_width parameter and battery.py:178 calls
     # verdict(ci, anchor, recovery_threshold) without one; ablation_control and
     # incremental_validity both forward theirs.
     assert "opt in via `max_ci_width`" in _verdict_table()["inconclusive"]
@@ -814,31 +844,8 @@ def test_the_battery_can_opt_in_to_inconclusive_as_the_verdict_table_says():
     plain = run_battery(df, probs, {"gc": ["gc"]}, anchor)["gc"]
     assert plain.verdict == cc.ROBUST
     assert verdict(plain.ci, anchor, max_ci_width=0.001) == cc.INCONCLUSIVE
-    opted = run_battery(df, probs, {"gc": ["gc"]}, anchor, max_ci_width=0.001)
+    try:
+        opted = run_battery(df, probs, {"gc": ["gc"]}, anchor, max_ci_width=0.001)
+    except TypeError as e:
+        raise DocsDrift(f"run_battery cannot opt in to inconclusive: {e}") from e
     assert opted["gc"].verdict == cc.INCONCLUSIVE
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="evaluate_confound on an object column of Python complex leaks numpy's bare "
-    "TypeError from match_negatives' float cast, not the documented complex ValueError",
-)
-def test_a_python_complex_object_column_is_refused_by_name():
-    # CHANGELOG: "an object column holding complex values ... now raises at the
-    # balance check (`unmatched: pos is complex; ...`)", and the same entries
-    # call numpy's bare cast TypeError for Python complex a defect they fixed in
-    # balance_report and propensity_logit. matching.py:263 asks only
-    # np.iscomplexobj(values), which is False for an object array, and
-    # matching.py:268 then casts it: "float() argument must be a string or a
-    # real number, not 'complex'", naming neither the argument nor the function.
-    df, probs = _frame()
-    # Positive control: numpy complex scalars in the same column are refused by name.
-    numpy_complex = df.assign(gc=pd.Series([np.complex128(v) for v in df["gc"]], dtype=object))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", _COMPLEX_WARNING)
-        with pytest.raises(ValueError, match=r"is complex; casting it to float"):
-            evaluate_confound(numpy_complex, probs, ["gc"], 0.9, name="gc")
-    python_complex = df.assign(gc=pd.Series([complex(v, 0.0) for v in df["gc"]], dtype=object))
-    with pytest.raises(ValueError, match=r"is complex; casting it to float"):
-        evaluate_confound(python_complex, probs, ["gc"], 0.9, name="gc")
