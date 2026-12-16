@@ -608,36 +608,17 @@ def _call(entry, holder):
     raise AssertionError(entry)
 
 
-def _xfail(where):
-    return pytest.mark.xfail(
-        strict=True,
-        raises=_ComplexWarning,
-        reason=f"{where} checks np.iscomplexobj on the container only, then casts an "
-        f"object array of numpy complex cells to its real part with only a ComplexWarning",
-    )
-
-
+# The last four were strict xfails when this file was written: each checked
+# np.iscomplexobj on the container only and cut complex cells to their real
+# part with a ComplexWarning. Fixed on master by 2a21783 (matching),
+# 10711b6 (incremental) and 7baf86b (sequence); they are plain tests now.
 _COMPLEX_ENTRIES = [
     pytest.param("standardized_mean_differences", "pos", id="balance"),
     pytest.param("propensity_logit", "pos_vecs", id="propensity_logit"),
-    pytest.param(
-        "match_negatives-nearest", "pos_vecs", id="match-nearest", marks=_xfail("matching.py:263")
-    ),
-    pytest.param(
-        "match_negatives-propensity",
-        "pos_vecs",
-        id="match-propensity",
-        marks=_xfail("matching.py:263 (before propensity_logit, which would refuse it)"),
-    ),
-    pytest.param(
-        "incremental_validity",
-        "X_train_confounds",
-        id="incremental_validity",
-        marks=_xfail("incremental.py:170"),
-    ),
-    pytest.param(
-        "grouped_delta_ci", "real", id="grouped_delta_ci", marks=_xfail("sequence.py:335")
-    ),
+    pytest.param("match_negatives-nearest", "pos_vecs", id="match-nearest"),
+    pytest.param("match_negatives-propensity", "pos_vecs", id="match-propensity"),
+    pytest.param("incremental_validity", "X_train_confounds", id="incremental_validity"),
+    pytest.param("grouped_delta_ci", "real", id="grouped_delta_ci"),
 ]
 
 
@@ -807,7 +788,7 @@ def test_knockout_pipeline_confirms_an_order_reader_and_never_a_composition_read
 @pytest.mark.xfail(
     strict=True,
     raises=KeyError,
-    reason="sequence.py:373 keys groups by NaN, which matches no row and no later draw: KeyError",
+    reason="sequence.py:371 keys groups by NaN, which matches no row and no later draw: KeyError",
 )
 def test_grouped_delta_counts_and_resamples_the_same_groups():
     # n_groups counts np.unique(groups), which keeps one NaN group; the
