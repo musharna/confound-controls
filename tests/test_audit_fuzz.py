@@ -367,16 +367,15 @@ _NAN_WIDTH = [
 ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="max_ci_width=NaN is accepted and silently disables the width check "
-    "(`width > nan` is False), so an interval of any width gets a confident verdict",
-)
 @pytest.mark.parametrize(("score", "too_wide"), _NAN_WIDTH)
 def test_a_nan_max_ci_width_is_refused(score, too_wide):
+    # Found by this audit as a strict xfail (NaN silently disabled the width
+    # check: `width > nan` is False); fixed on master by #45, so now a regression test.
     assert score(0.0) == too_wide  # positive control: a real limit flags this interval
     assert score(None) != too_wide
-    _assert_refused(score, float("nan"))
+    assert _assert_refused(score, float("nan")).startswith(
+        "max_ci_width is NaN; every comparison with NaN is False"
+    )
 
 
 # --- confounds: standardized_mean_differences / balance_report / match_negatives
