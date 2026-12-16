@@ -91,18 +91,40 @@ def shift_counter(monkeypatch):
     return Counter
 
 
+# Every numpy call that can find a family's rows by value: a scan (where,
+# nonzero, flatnonzero, argwhere) or a sort-and-count index (unique, argsort,
+# sort, searchsorted, bincount). Counting `where` alone stopped binding when
+# #46 rewrote the scan as `flatnonzero(codes == k)`, still one pass over every
+# row per family, and the many-groups xfail below then passed on nothing.
+_INDEXING = (
+    "where",
+    "nonzero",
+    "flatnonzero",
+    "argwhere",
+    "unique",
+    "argsort",
+    "sort",
+    "searchsorted",
+    "bincount",
+)
+
+
 @pytest.fixture
 def where_counter(monkeypatch):
-    """Replace `sequence.np` with numpy plus a `where` that sums its argument sizes."""
+    """Replace `sequence.np` with numpy whose row-indexing calls sum their input sizes."""
     scanned = [0]
-    proxy = types.ModuleType("numpy_counting_where")
+    proxy = types.ModuleType("numpy_counting_indexing")
     proxy.__dict__.update(np.__dict__)
 
-    def where(condition, *args):
-        scanned[0] += int(np.size(condition))
-        return np.where(condition, *args)
+    def counted(real):
+        def call(a, *args, **kwargs):
+            scanned[0] += int(np.size(a))
+            return real(a, *args, **kwargs)
 
-    proxy.where = where
+        return call
+
+    for name in _INDEXING:
+        setattr(proxy, name, counted(getattr(np, name)))
     monkeypatch.setattr(sequence, "np", proxy)
     return scanned
 
@@ -349,18 +371,14 @@ def test_grouped_delta_ci_with_few_groups_scans_within_a_linear_budget(where_cou
     assert where_counter[0] <= SCAN_BUDGET, where_counter[0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="grouped_delta_ci indexes groups with one `groups == g` scan per distinct "
-    "group, O(rows * groups) (sequence.py:373)",
-)
 def test_grouped_delta_ci_with_many_groups_scans_within_a_linear_budget(where_counter):
     # One group per row, which is what a caller with unclustered rows passes.
     groups = np.arange(N_ROWS)
     res = grouped_delta_ci(np.ones(N_ROWS), np.zeros(N_ROWS), groups, n=3)
     assert (res.mean, res.lo, res.hi, res.n_groups) == (1.0, 1.0, 1.0, N_ROWS)
-    # 16 000 000 elements scanned for 4000 rows; 10**6 rows would scan 10**12.
+    assert where_counter[0] > 0, "the counting numpy never ran; the instrument did not bind"
+    # One scan per group was 16 000 000 elements for 4000 rows; 10**6 rows
+    # would scan 10**12.
     assert where_counter[0] <= SCAN_BUDGET, where_counter[0]
 
 

@@ -594,33 +594,39 @@ def test_the_eulerian_walk_moves_a_linear_number_of_list_elements(monkeypatch):
 
 
 def test_a_cluster_bootstrap_looks_up_each_resampled_group_once():
-    # 8 groups of 8 rows, 50 resamples: one hash per group to build the index,
-    # then one dict lookup per drawn group, 8 per resample.
+    # 8 groups of 8 rows: each resample draws 8 groups and may touch each
+    # drawn label at most once (a dict lookup), never scan the 64 rows for it.
+    # The bound is on the work each extra resample adds, so it holds for a
+    # dict keyed by label (exactly one hash per drawn group) and for an index
+    # built once from np.unique's codes (no label work per resample at all),
+    # and fails for any per-draw `groups == g` (64 comparisons per draw).
     groups = _object_labels(np.repeat(np.arange(8), 8))
     real = np.linspace(0.0, 1.0, 64)
     ko = real * 0.5
-    _Label.reset()
-    res = grouped_delta_ci(real, ko, groups, n=50, seed=4)
+
+    def label_work(n):
+        _Label.reset()
+        res = grouped_delta_ci(real, ko, groups, n=n, seed=4)
+        return res, _Label.counts["hash"] + _Label.comparisons()
+
+    _, one = label_work(1)
+    res, fifty_one = label_work(51)
     # Positive control: the object labels give the integer labels' interval.
-    assert res == grouped_delta_ci(real, ko, np.repeat(np.arange(8), 8), n=50, seed=4)
+    assert res == grouped_delta_ci(real, ko, np.repeat(np.arange(8), 8), n=51, seed=4)
     assert res.n_groups == 8
-    # The index holds 8 distinct groups, so building it hashes 8 keys.
-    assert _Label.counts["hash"] == 8 + 50 * 8
+    # Positive control for the probe: building the index does touch the labels.
+    assert one > 0
+    # 50 more resamples of 8 drawn groups: at most one lookup per drawn group.
+    assert fifty_one - one <= 50 * 8, (one, fifty_one, dict(_Label.counts))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "grouped_delta_ci indexes rows with one full scan per group "
-        "(groups == g), O(n_groups * n_rows) comparisons"
-    ),
-)
 def test_indexing_the_groups_costs_n_log_n_comparisons_not_groups_times_rows():
-    # sequence.py:373 builds {g: np.where(groups == g)[0] for g in uniq}, a
+    # sequence.py used to build {g: np.where(groups == g)[0] for g in uniq}, a
     # pass over every row for every group. With one row per group that is
     # n**2 comparisons: 256 rows cost 65,536 equality tests, 40,000 rows
     # 1.6e9 (about 1 s of the call). np.unique(..., return_inverse=True) and
-    # one stable argsort index every group in O(n log n).
+    # one stable argsort index every group in O(n log n). This counts label
+    # comparisons only; test_audit_scale counts the integer-code scans.
     n_rows = 256
     budget = 4 * n_rows * math.ceil(math.log2(n_rows))  # 8,192
     real = np.linspace(0.0, 1.0, n_rows)
