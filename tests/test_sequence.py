@@ -385,6 +385,39 @@ def test_complex_scores_are_refused_not_cast_to_their_real_part(position):
     assert str(exc.value) == msg
 
 
+def _object_of(values, cell):
+    """`values` as an OBJECT array of cell(value): numpy keeps each cell as given."""
+    out = np.empty(np.shape(values), dtype=object)
+    for index, value in np.ndenumerate(np.asarray(values)):
+        out[index] = cell(value)
+    return out
+
+
+@pytest.mark.parametrize(
+    ("real_cell", "complex_cell"),
+    [(np.float64, np.complex128), (float, complex), (np.array, np.array)],
+    ids=["numpy-scalars", "python-numbers", "0-d-arrays"],
+)
+@pytest.mark.parametrize("position", [0, 1], ids=["real", "ko"])
+def test_complex_cells_of_an_object_array_are_refused_too(position, real_cell, complex_cell):
+    # Regression (fail-loud audit): the check above asked np.iscomplexobj,
+    # which reads only the dtype, so numpy complex scalars or 0-d arrays in an
+    # object array came back as an interval on their real parts with only a
+    # ComplexWarning; Python's complex leaked the cast's bare TypeError.
+    scores = [_REAL, _KO]
+    # Positive control: real cells in an object array give the pinned interval.
+    as_object = list(scores)
+    as_object[position] = _object_of(scores[position], real_cell)
+    assert as_object[position].dtype == object  # the input this test is about
+    assert grouped_delta_ci(*as_object, _FAMILY) == _PINNED
+    as_object[position] = _object_of(np.add(scores[position], 1j), complex_cell)
+    assert as_object[position].dtype == object  # the dtype still shows nothing
+    with pytest.raises(ValueError) as exc:
+        grouped_delta_ci(*as_object, _FAMILY)
+    name = ("real", "ko")[position]
+    assert str(exc.value) == f"{name} is complex; casting it to float would drop the imaginary part"
+
+
 def _gd(mean, lo, hi):
     return GroupedDelta(mean, lo, hi, 12)
 
