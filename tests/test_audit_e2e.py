@@ -269,16 +269,22 @@ def test_the_result_does_not_depend_on_how_the_same_study_is_spelled():
         "an unread extra column": (df.assign(extra="x"), real),
         "columns reordered": (df[["noise", "gc", "label", "id"]], real),
         "a duplicated index": (df.set_index(pd.Index([0] * len(df))), real),
-        "rows with other labels": (
-            pd.concat(
-                [df, pd.DataFrame({"id": ["zz1"], "label": [2], "gc": [0.5], "noise": [0.0]})],
-                ignore_index=True,
-            ),
-            real,
-        ),
     }
     for what, (frame, prob) in spellings.items():
         assert evaluate_confound(frame, prob, ["gc", "noise"], anchor, **kw) == base, what
+
+    # Not a respelling: a row labelled neither 0 nor 1 is in neither group, so
+    # it is refused by name rather than dropped from the study in silence (#45).
+    stray = pd.DataFrame({"id": ["zz1"], "label": [2], "gc": [0.5], "noise": [0.0]})
+    with pytest.raises(ValueError) as e:
+        evaluate_confound(
+            pd.concat([df, stray], ignore_index=True), real, ["gc", "noise"], anchor, **kw
+        )
+    assert str(e.value) == (
+        "confound: 1 row(s) of 'label' are neither 0 nor 1 (e.g. [2]). Such a row is "
+        "neither a positive nor a negative and would be left out of the match and the "
+        "evaluation; drop or relabel it first."
+    )
 
     # Positive control: the comparison can fail. Moving one matched positive's
     # score changes the result (the match is complete, so every positive is).
