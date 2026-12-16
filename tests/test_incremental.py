@@ -422,6 +422,62 @@ def test_complex_input_is_refused_not_cast_to_its_real_part(position):
         incremental_validity(*data, n=50)
 
 
+def _object_of(values, cell):
+    """`values` as an OBJECT array of cell(value): numpy keeps each cell as given."""
+    out = np.empty(np.shape(values), dtype=object)
+    for index, value in np.ndenumerate(values):
+        out[index] = cell(value)
+    return out
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [np.complex128, complex, np.array],
+    ids=["numpy-scalars", "python-numbers", "0-d-arrays"],
+)
+@pytest.mark.parametrize("position", range(4), ids=_IV_ARRAYS)
+def test_complex_cells_of_an_object_array_are_refused_too(position, cell):
+    # Regression (fail-loud audit): the check above asked np.iscomplexobj,
+    # which reads only the dtype, so numpy complex scalars or 0-d arrays in an
+    # object array were fitted on their real parts with only a ComplexWarning;
+    # Python's complex leaked the cast's bare TypeError.
+    data = list(_iv_data(seed=5))
+    real_cell = np.float64 if cell is np.complex128 else (float if cell is complex else np.array)
+    # Positive control: real cells in an object array are accepted, as floats.
+    as_object = list(data)
+    as_object[position] = _object_of(data[position], real_cell)
+    assert as_object[position].dtype == object  # the input this test is about
+    assert incremental_validity(*as_object, n=50) == _iv_reference(*data, n=50, seed=42)
+
+    as_object[position] = _object_of(data[position] + 1j, cell)
+    assert as_object[position].dtype == object  # the dtype still shows nothing
+    name = _IV_ARRAYS[position]
+    msg = rf"^{name} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        incremental_validity(*as_object, n=50)
+
+
+def test_a_nan_max_ci_width_is_refused_not_ignored():
+    # Regression (fail-loud audit): `(hi - lo) > nan` is False, so a NaN cap
+    # reported NO_EFFECT for an interval of any width, as if it were off.
+    # The straddling interval of the boundary test above, about 0.6 wide.
+    rng = np.random.default_rng(3)
+    y = np.r_[np.ones(10, int), np.zeros(10, int)]
+    a = y + rng.normal(0, 1.0, 20)
+    b = y + rng.normal(0, 1.0, 20)
+    # Positive control: a real cap on this wide interval reports UNDERPOWERED.
+    assert paired_delta_auroc(y, a, b, n=200).verdict == NO_EFFECT
+    assert paired_delta_auroc(y, a, b, n=200, max_ci_width=0.05).verdict == UNDERPOWERED
+    message = (
+        "max_ci_width is NaN; every comparison with NaN is False, so it would "
+        "decide every result the same way without saying so"
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        paired_delta_auroc(y, a, b, n=200, max_ci_width=np.nan)
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        incremental_validity(*_iv_data(seed=5), n=50, max_ci_width=np.nan)
+
+
 # --- Exact pins for _fit_predict (#16: 7 surviving mutants) ----------------
 #
 # _fit_predict standardises the training confounds, fits a class-balanced

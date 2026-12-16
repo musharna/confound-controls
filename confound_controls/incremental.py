@@ -30,7 +30,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
-from ._checks import as_index
+from ._checks import as_index, refuse_complex, require_threshold
 
 ADDS = "adds-signal"
 HARMS = "harms"
@@ -91,6 +91,10 @@ def paired_delta_auroc(
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    # `(hi - lo) > nan` is False, so a NaN cap reported NO_EFFECT for an
+    # interval of any width: the opt-in was off, and nothing said so.
+    if max_ci_width is not None:
+        require_threshold(max_ci_width, "max_ci_width")
 
     base = roc_auc_score(y, p_base)
     aug = roc_auc_score(y, p_augmented)
@@ -171,24 +175,15 @@ def incremental_validity(
     # The float cast below keeps only the real part of complex input, and numpy
     # merely warns, so both models were fitted and scored on numbers the caller
     # never passed. scikit-learn refuses complex data, and so does
-    # paired_delta_auroc; refuse it here too, before the cast, by name. The
-    # dtype is not enough: an object array (a DataFrame with a bool column and
-    # an object one, say) can hold numpy complex scalars, which the cast
-    # truncates just the same, so each cell of an object array is looked at,
-    # as propensity_logit and balance_report do.
+    # paired_delta_auroc; refuse it here too, before the cast, by name. Asking
+    # only the dtype let an object array of complex cells through to the cast.
     for name, values in (
         ("X_train_confounds", X_train_confounds),
         ("X_test_confounds", X_test_confounds),
         ("feature_train", feature_train),
         ("feature_test", feature_test),
     ):
-        cells = np.asarray(values)
-        if np.iscomplexobj(cells) or (
-            cells.dtype == object and any(map(np.iscomplexobj, cells.flat))
-        ):
-            raise ValueError(
-                f"{name} is complex; casting it to float would drop the imaginary part"
-            )
+        refuse_complex(values, name)
 
     X_train_confounds = np.asarray(X_train_confounds, dtype=float)
     X_test_confounds = np.asarray(X_test_confounds, dtype=float)
