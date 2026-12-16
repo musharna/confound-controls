@@ -102,6 +102,26 @@ def test_a_wide_interval_is_inconclusive_when_opted_in():
     assert res.verdict == ABLATION_INCONCLUSIVE
 
 
+def test_a_nan_max_ci_width_is_refused_not_ignored():
+    # Regression (fail-loud audit): `(d_hi - d_lo) > nan` is False, so a NaN
+    # cap returned a confident verdict for the wide interval the cap exists
+    # to call inconclusive, as if the caller had not asked for one.
+    rng = np.random.default_rng(7)
+    y = np.r_[np.ones(10, int), np.zeros(10, int)]
+    real = y + rng.normal(0, 1.0, 20)
+    ablated = rng.normal(0, 1, 20)
+    # Positive control: the cap of the test above makes it inconclusive.
+    assert ablation_control(y, real, ablated, n=500, max_ci_width=0.05).verdict == (
+        ABLATION_INCONCLUSIVE
+    )
+    with pytest.raises(ValueError) as exc:
+        ablation_control(y, real, ablated, n=500, max_ci_width=np.nan)
+    assert str(exc.value) == (
+        "max_ci_width is NaN; every comparison with NaN is False, so it would "
+        "decide every result the same way without saying so"
+    )
+
+
 def test_degenerate_inputs_raise():
     y, real, ablated = _case()
     with pytest.raises(ValueError, match="lengths differ"):

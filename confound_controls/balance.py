@@ -23,6 +23,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ._checks import refuse_complex, require_threshold
+
 _DENOMINATORS = ("pooled", "positives")
 
 
@@ -33,9 +35,7 @@ def _as_matrix(x, name: str) -> np.ndarray:
     # propensity_logit does. The dtype is not enough: an object array (a
     # DataFrame's object column, say) can hold complex scalars, so each cell of
     # an object array is looked at.
-    cells = np.asarray(x)
-    if np.iscomplexobj(cells) or (cells.dtype == object and any(map(np.iscomplexobj, cells.flat))):
-        raise ValueError(f"{name} is complex; casting it to float would drop the imaginary part")
+    refuse_complex(x, name)
     a = np.asarray(x, dtype=float)
     if a.ndim == 1:
         a = a.reshape(-1, 1)
@@ -146,6 +146,9 @@ class BalanceReport:
         return self.columns[int(np.argmax(np.abs(self.smd_after)))]
 
     def balanced(self, threshold: float = 0.1) -> bool:
+        # `smd <= nan` is False, so a NaN threshold called every match
+        # imbalanced, and require_balanced blamed the data for it.
+        require_threshold(threshold, "threshold")
         return self.max_abs_smd_after <= threshold
 
     def require_balanced(self, threshold: float = 0.1, *, name: str = "match") -> BalanceReport:
