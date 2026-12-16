@@ -277,6 +277,76 @@ def test_a_single_class_frame_is_refused_by_name(label, n_pos, n_neg):
     assert evaluate_confound(df, probs, ["gc"], 0.95, name="gc").n_positives == N_PAIRS
 
 
+def _with_stray_labels(label):
+    """The twins frame plus three rows labelled `label`, near the positives."""
+    df, probs = _twins()
+    extra = pd.DataFrame(
+        {
+            "kind": "stray",
+            "id": ["x0", "x1", "x2"],
+            "label": [label] * 3,
+            "gc": [0.5, 1.5, 2.5],
+            "prob": [0.99, 0.01, 0.99],
+        }
+    )
+    return pd.concat([df, extra], ignore_index=True), {**probs, "x0": 0.99, "x1": 0.01, "x2": 0.99}
+
+
+@pytest.mark.parametrize(
+    ("label", "shown"),
+    [(2, "[2]"), (np.nan, "[nan]"), (-1, "[-1]"), ("1", "['1']")],
+    ids=["two", "nan", "minus-one", "string-one"],
+)
+def test_a_row_labelled_neither_0_nor_1_is_refused_not_dropped(label, shown):
+    # Regression (fail-loud audit): positives were `label == 1` and negatives
+    # `label == 0`, so a row labelled anything else was in neither group and
+    # left out of the match and the evaluation alike: the int and float frames
+    # here came back with the 20 positives of the frame without the strays,
+    # and no word of the three rows that were not looked at. ("1" made the
+    # column object, which scikit-learn then refused as "unknown format".)
+    df, probs = _twins()
+    clean = evaluate_confound(df, probs, ["gc"], 0.95, name="gc")
+    assert clean.n_positives == N_PAIRS  # positive control
+    stray, stray_probs = _with_stray_labels(label)
+    with pytest.raises(ValueError) as e:
+        evaluate_confound(stray, stray_probs, ["gc"], 0.95, name="gc")
+    assert str(e.value) == (
+        f"gc: 3 row(s) of 'label' are neither 0 nor 1 (e.g. {shown}). Such a row "
+        f"is neither a positive nor a negative and would be left out of the match "
+        f"and the evaluation; drop or relabel it first."
+    )
+
+
+@pytest.mark.parametrize(
+    "cast",
+    [bool, float, np.int8, lambda v: pd.Series(v, dtype="Int64")],
+    ids=["bool", "float", "int8", "nullable-int"],
+)
+def test_0_1_labels_of_any_numeric_or_bool_type_are_accepted(cast):
+    # Positive control for the refusal above: what counts is the value.
+    df, probs = _twins()
+    labels = df["label"].to_numpy()
+    as_type = cast(labels) if not isinstance(cast, type) else labels.astype(cast)
+    assert evaluate_confound(df.assign(label=as_type), probs, ["gc"], 0.95) == (
+        evaluate_confound(df, probs, ["gc"], 0.95)
+    )
+
+
+def test_a_nan_max_smd_is_refused_by_name():
+    # Regression (fail-loud audit): a NaN max_smd reached balanced() as its
+    # threshold, `smd <= nan` is False, and the call raised "matching did not
+    # balance 'gc' ... exceeds nan. The matched set is still confounded" over
+    # a match that was balanced.
+    df, probs = _twins()
+    assert evaluate_confound(df, probs, ["gc"], 0.95, max_smd=0.1).n_positives == N_PAIRS
+    with pytest.raises(ValueError) as e:
+        evaluate_confound(df, probs, ["gc"], 0.95, max_smd=np.nan)
+    assert str(e.value) == (
+        "max_smd is NaN; every comparison with NaN is False, so it would "
+        "decide every result the same way without saying so"
+    )
+
+
 def test_duplicate_id_refusal_names_three_examples():
     df, probs = _twins(shuffle=False)
     dup = df.copy()

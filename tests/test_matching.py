@@ -184,6 +184,59 @@ def test_complex_input_is_refused_not_cast_to_its_real_part(which, method):
         match_negatives(arrays["pos_vecs"], list("abcd"), arrays["neg_vecs"], method=method)
 
 
+def _object_array(rows, cell):
+    """rows as an OBJECT array of cell(value): numpy keeps each cell as given."""
+    out = np.empty(rows.shape, dtype=object)
+    for index, value in np.ndenumerate(rows):
+        out[index] = cell(value)
+    return out
+
+
+def _frame_with_a_bool_column(rows, cell):
+    """A constant bool column beside an object column of cell(value)."""
+    column = pd.Series([cell(value) for value in rows[:, 0]], dtype=object)
+    return pd.DataFrame({"flag": np.ones(len(rows), dtype=bool), "x": column})
+
+
+# Inputs whose dtype is object, so it says nothing about the cells: each with
+# the cell type it holds for real values and for complex ones.
+_OBJECT_HOLDERS = {
+    "numpy-scalars": (_object_array, np.float64, np.complex128),
+    "python-numbers": (_object_array, float, complex),
+    "0-d-arrays": (_object_array, np.array, np.array),
+    "frame-with-a-bool-column": (_frame_with_a_bool_column, np.float64, np.complex128),
+}
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+@pytest.mark.parametrize("which", ["pos_vecs", "neg_vecs"])
+@pytest.mark.parametrize("holder", list(_OBJECT_HOLDERS))
+def test_complex_cells_of_an_object_array_are_refused_too(holder, which, method):
+    # Regression (fail-loud audit): the check above asked np.iscomplexobj,
+    # which reads only the dtype. Numpy complex scalars or 0-d arrays in an
+    # object array -- what a DataFrame with a bool column beside a complex one
+    # gives -- went on to the cast and were matched on their real parts with
+    # only a ComplexWarning; Python's complex leaked the cast's bare TypeError.
+    # propensity_logit has refused these since #31; match_negatives casts
+    # before it calls propensity_logit, so it never saw them.
+    build, real_cell, complex_cell = _OBJECT_HOLDERS[holder]
+    rows = {"pos_vecs": np.array([[2.0], [3.0]]), "neg_vecs": np.arange(4.0).reshape(-1, 1)}
+    args = {key: build(value, real_cell) for key, value in rows.items()}
+    assert np.asarray(args[which]).dtype == object  # the input this test is about
+    # Positive control: real cells in the same holder match exactly as floats do.
+    as_float = {key: np.asarray(value, dtype=float) for key, value in args.items()}
+    ok = match_negatives(args["pos_vecs"], list("abcd"), args["neg_vecs"], method=method)
+    assert ok == match_negatives(
+        as_float["pos_vecs"], list("abcd"), as_float["neg_vecs"], method=method
+    )
+    assert ok.matched_ids == ["c", "d"]
+    args[which] = build(rows[which] + 3j, complex_cell)
+    assert np.asarray(args[which]).dtype == object  # the dtype still shows nothing
+    msg = rf"^{which} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        match_negatives(args["pos_vecs"], list("abcd"), args["neg_vecs"], method=method)
+
+
 @pytest.mark.parametrize(
     "scale",
     [
@@ -385,54 +438,6 @@ def test_a_confound_near_the_largest_float_is_still_standardised(groups, method)
         warnings.simplefilter("error")  # an overflow on the way warns first
         got = match_negatives(pos * scale, ids, neg * scale, method=method)
     assert got == want
-
-
-def _object_rows(rows, cell):
-    """rows as an OBJECT array of cell(value): numpy keeps each cell as given."""
-    out = np.empty(rows.shape, dtype=object)
-    for index, value in np.ndenumerate(rows):
-        out[index] = cell(value)
-    return out
-
-
-def _frame_with_a_bool_column(rows, cell):
-    """A constant bool column beside an object column of cell(value)."""
-    column = pd.Series([cell(value) for value in rows[:, 0]], dtype=object)
-    return pd.DataFrame({"flag": np.ones(len(rows), dtype=bool), "x": column})
-
-
-# Inputs whose dtype is object, so it says nothing about the cells: each with
-# the cell type it holds for real values and for complex ones.
-_OBJECT_HOLDERS = {
-    "numpy-scalars": (_object_rows, np.float64, np.complex128),
-    "python-numbers": (_object_rows, float, complex),
-    "0-d-arrays": (_object_rows, np.array, np.array),
-    "frame-with-a-bool-column": (_frame_with_a_bool_column, np.float64, np.complex128),
-}
-
-
-@pytest.mark.parametrize("method", ["nearest", "propensity"])
-@pytest.mark.parametrize("which", ["pos_vecs", "neg_vecs"])
-@pytest.mark.parametrize("holder", list(_OBJECT_HOLDERS))
-def test_complex_cells_of_an_object_array_are_refused_by_name_too(holder, which, method):
-    # Regression: match_negatives asked np.iscomplexobj, which reads only the
-    # dtype, so complex cells of an object array went on to the float cast:
-    # numpy's complex scalars and 0-d arrays were cut to their real part with
-    # only a ComplexWarning and matched; Python's complex leaked the cast's
-    # bare TypeError. propensity_logit already looked at each cell (review of
-    # #31), but match_negatives casts before calling it, so it never saw them.
-    build, real_cell, complex_cell = _OBJECT_HOLDERS[holder]
-    rows = {"pos_vecs": np.array([[2.0], [3.0]]), "neg_vecs": np.arange(4.0).reshape(-1, 1)}
-    args = {key: build(value, real_cell) for key, value in rows.items()}
-    assert np.asarray(args[which]).dtype == object  # the input this test is about
-    # Positive control: real cells in the same holder are matched.
-    ok = match_negatives(args["pos_vecs"], list("abcd"), args["neg_vecs"], method=method)
-    assert ok == MatchResult(["c", "d"], [], 2, 4, [0, 1], [0.0, 0.0])
-    args[which] = build(rows[which] + 3j, complex_cell)
-    assert np.asarray(args[which]).dtype == object  # the dtype still shows nothing
-    msg = rf"^{which} is complex; casting it to float would drop the imaginary part$"
-    with pytest.raises(ValueError, match=msg):
-        match_negatives(args["pos_vecs"], list("abcd"), args["neg_vecs"], method=method)
 
 
 @pytest.mark.parametrize(("n_pos", "n_neg"), [(1, 1), (2, 2), (2, 6)])

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from ._checks import require_threshold
 from .balance import BalanceReport, balance_report
 from .matching import match_negatives
 from .metrics import AurocCI, bootstrap_auroc, recovery, verdict
@@ -91,6 +92,22 @@ def evaluate_confound(
         raise ValueError(
             f"{name}: columns not in frame: {missing}. Present: {list(df.columns)[:12]}"
         )
+
+    # Positives are the rows labelled 1 and negatives the rows labelled 0, so a
+    # row labelled anything else -- NaN, 2, "1" -- was in neither group: left
+    # out of the match and the evaluation alike, and nothing said so.
+    stray = df[label_column][~df[label_column].isin([0, 1])]
+    if len(stray):
+        raise ValueError(
+            f"{name}: {len(stray)} row(s) of '{label_column}' are neither 0 nor 1 "
+            f"(e.g. {stray.unique()[:3].tolist()}). Such a row is neither a positive "
+            f"nor a negative and would be left out of the match and the evaluation; "
+            f"drop or relabel it first."
+        )
+    # A NaN max_smd reached balanced() as its `threshold`; refuse it by the name
+    # the caller used, before the match is made.
+    if max_smd is not None:
+        require_threshold(max_smd, "max_smd")
 
     pos = df[df[label_column] == 1]
     neg = df[df[label_column] == 0]
