@@ -6,6 +6,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `grouped_delta_ci` resampled families by a different rule from the one it
+  counted them by. `n_groups` and the mean come from `np.unique` over every
+  element, but each family's rows were collected with `groups == label` and
+  `np.where(...)[0]`. So a NaN family label (one family to `np.unique`, equal
+  to nothing under `==`) crashed the first resample that drew it with a bare
+  `KeyError: nan`; a 2-D input was resampled by row index, so a row holding
+  two families was drawn for each and the interval was wrong (the mean and
+  `n_groups` were right); and a 0-d input leaked numpy's `Calling nonzero on
+  0d arrays is not allowed`. Families now come from `np.unique`'s own inverse
+  over the flattened labels: all NaN labels are one family, every element is
+  one observation whatever the shape, and a 0-d input is one observation.
+  Every interval on 1-D labels, and on an `(n, 1)` column, is unchanged to
+  the bit.
+- `dinucleotide_shuffle` accepted a negative `attempts`, tried nothing, and
+  returned `ShuffleResult(seq, changed=False, attempts=-1)`, whose
+  `require_changed()` then said the shuffle failed "after -1 attempts". A
+  negative budget now raises `ValueError: attempts must be 0 or more, got
+  -1`. `attempts=0` still returns the input, reported as 0 attempts.
+- `standardized_mean_differences` and `balance_report` (and so
+  `evaluate_confound`'s balance check) gave wrong numbers for a confound in
+  very large or very small units, because a variance squares the raw values.
+  Above about 1e154 the squares overflowed: every SMD read 0.0, so a match
+  that balanced nothing passed `max_smd`; the README's own case, a classifier
+  that is nothing but the GC confound, came back `confound-robust` with GC in
+  units of 2**540. Below about 1e-162 they underflowed and every SMD read
+  +-inf; two groups of one huge equal value read nan; variance ratios read nan
+  in place of a number. Each mean difference and each SD is now taken after
+  dividing its groups' column by a power of two that fits them, which is
+  exact, so every result on ordinary data is unchanged bit for bit.
+- `standardized_mean_differences`, called directly on a group holding NaN
+  beside a reference with no spread, returned +-inf (`copysign(inf, nan)`),
+  and `balance_report` read a NaN variance in the matched negatives as a
+  variance ratio of inf. Both are now nan: a group with NaN in it has no mean
+  or variance to compare. (`evaluate_confound` was not affected:
+  `match_negatives` refuses NaN first.)
 - `verdict` (and so `evaluate_confound`, `run_battery` and
   `battery_passes`) called an interval lying wholly BELOW chance
   `confound-robust` whenever its point estimate recovered enough of the
