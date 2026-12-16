@@ -298,14 +298,9 @@ def test_smd_over_many_binary_rows_is_exact():
     assert standardized_mean_differences(pos, pos) == [0.0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="_variance squares raw deviations, so a column varying by ~2**600 gets "
-    "var=inf, SD=inf and SMD 0.0: reported balanced whatever the difference "
-    "(balance.py:77)",
-)
 def test_smd_of_large_values_equals_the_scaled_down_smd():
+    # Fixed by #47: _variance squared raw deviations, so a column varying by
+    # ~2**600 got var=inf, SD=inf and SMD 0.0, reported balanced.
     # Two rows per group: means +1 and -1, sample variances 2 and 2, so the
     # pooled SD is sqrt(2) and the SMD is 2 / sqrt(2). A power-of-two scale
     # changes none of those bits.

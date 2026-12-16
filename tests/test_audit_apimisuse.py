@@ -353,16 +353,8 @@ _LABELLED = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 99, 99], dtype=object)
 @pytest.mark.parametrize(
     "missing",
     [
-        pytest.param(
-            np.nan,
-            id="nan",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=KeyError,
-                reason="a NaN group label leaks a bare KeyError: nan from the first "
-                "resample that draws it",
-            ),
-        ),
+        # Fixed by #46: a NaN label is one family.
+        pytest.param(np.nan, id="nan"),
         pytest.param(
             None,
             id="None",
@@ -451,13 +443,9 @@ def test_a_single_span_not_wrapped_in_a_list_is_refused_naming_spans():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="dinucleotide_shuffle(attempts=-1) tries nothing and returns "
-    "ShuffleResult(seq, changed=False, attempts=-1)",
-)
 def test_a_negative_shuffle_budget_is_refused_by_name():
+    # Fixed by #46: attempts=-1 used to try nothing and return
+    # ShuffleResult(seq, changed=False, attempts=-1).
     # Positive control: one attempt is enough for this sequence and seed.
     assert dinucleotide_shuffle(SEQ, 0, attempts=1) == ShuffleResult(
         "ATAACACGGTTTTGTGTACAGCGCGCACG", True, 1

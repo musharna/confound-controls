@@ -707,12 +707,8 @@ def test_dinucleotide_shuffle_attempts_default_is_fifty():
     assert dinucleotide_shuffle(seq, 0).attempts == 3
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_shuffle(attempts=-3) is accepted and returns "
-    "ShuffleResult(attempts=-3), a negative count of attempts made",
-)
 def test_a_negative_attempts_is_refused():
+    # Fixed by #46: attempts=-3 used to return ShuffleResult(attempts=-3).
     seq = "ACGTACGTTGCA" * 3
     assert dinucleotide_shuffle(seq, 1, attempts=1).attempts == 1
     with pytest.raises(ValueError, match="attempts"):

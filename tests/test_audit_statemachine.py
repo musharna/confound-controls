@@ -473,11 +473,8 @@ def test_an_attempt_that_reproduces_the_input_is_retried_not_final():
     assert ko.changed and ko.sequence == "TTTTACAATTTT", ko
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_shuffle accepts a negative attempts and reports it as the attempt count",
-)
 def test_a_negative_attempt_budget_is_refused():
+    # Fixed by #46; it used to report a negative attempts as the attempt count.
     # Positive control: the smallest budget that runs the loop.
     assert dinucleotide_shuffle(_SEQ, 5, 1) == ShuffleResult(
         "AAGTACGCACGCACGGTTTACACGCGATGTT", True, 1

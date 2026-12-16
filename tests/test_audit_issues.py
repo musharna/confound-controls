@@ -16,10 +16,12 @@ Open issues read on 2026-12-15:
 The second block is the issue's crash class: a plausible argument at a public
 entry point raising an error the library did not raise and that does not
 name the argument. Fuzzing every public entry point the way the issue
-describes still finds five such defects on master. Each is a strict xfail
-whose `raises=` is the exception the defect throws today, so a different
-exception is reported as a failure, not as the expected one. Every test runs
-its positive control before the failing call.
+describes found five such defects on master. #46 (on master since) fixed
+two: a NaN/NaT group label and a negative shuffle `attempts`, whose tests are
+now ordinary. Each one still open is a strict xfail whose `raises=` is the
+exception the defect throws today, so a different exception is reported as a
+failure, not as the expected one. Every test runs its positive control before
+the failing call.
 """
 
 import random
@@ -244,16 +246,12 @@ def test_a_float_seed_is_refused_by_name(call):
     assert re.search(r"\bseed\b", str(exc.value)), str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="dinucleotide_shuffle accepts attempts=-1 and reports 'after -1 attempts'",
-)
 def test_dinucleotide_shuffle_refuses_a_negative_attempt_count():
-    # sequence.py:129. as_index (#39) checks that attempts is an integer but
-    # not its sign. range(-1) is empty, so the input comes back as
-    # ShuffleResult(seq, changed=False, attempts=-1), and require_changed()
-    # blames the sequence: "returned the input unchanged after -1 attempts".
+    # Fixed by #46. Before it, sequence.py:129's as_index (#39) checked that
+    # attempts was an integer but not its sign. range(-1) is empty, so the
+    # input came back as ShuffleResult(seq, changed=False, attempts=-1), and
+    # require_changed() blamed the sequence: "returned the input unchanged
+    # after -1 attempts".
     # Positive control: a positive count shuffles, pinned exactly.
     assert dinucleotide_shuffle(SHUFFLEABLE, 0, attempts=50) == ShuffleResult(
         "AGGTACGCGTTGCAACTA", True, 2

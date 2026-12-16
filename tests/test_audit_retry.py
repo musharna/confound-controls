@@ -77,12 +77,21 @@ def test_an_exhausted_budget_resumed_with_a_larger_one_gives_the_one_shot_result
     assert dinucleotide_shuffle(NEEDS_A_RETRY, 3) == one_shot
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_shuffle and sample_control_span accept a negative attempts "
-    "and return a result (ShuffleResult(seq, False, -1)) instead of refusing it",
+@pytest.mark.parametrize(
+    "call",
+    [
+        # Fixed by #46: it used to return ShuffleResult(seq, False, -1).
+        "dinucleotide_shuffle",
+        pytest.param(
+            "sample_control_span",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="sample_control_span accepts a negative attempts and returns a "
+                "single fallback draw instead of refusing it",
+            ),
+        ),
+    ],
 )
-@pytest.mark.parametrize("call", ["dinucleotide_shuffle", "sample_control_span"])
 def test_a_negative_retry_budget_is_refused(call):
     # sequence.py:129 and :271 check attempts is an integer, not that it is a
     # count. A negative one skips the loop: the shuffle comes back

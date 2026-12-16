@@ -64,11 +64,6 @@ def test_smd_and_variance_ratio_are_bit_identical_in_power_of_two_units_while_sq
         assert report.balanced() is False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="balance._variance squares raw deviations: SMD is inf below ~1e-162 and 0.0 above ~1e154",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize("k", [-600, 600], ids=["tiny-units", "huge-units"])
 def test_smd_does_not_depend_on_the_units_the_confound_is_in(k):
@@ -80,11 +75,6 @@ def test_smd_does_not_depend_on_the_units_the_confound_is_in(k):
     assert standardized_mean_differences(_scaled(_POS, k), _scaled(_NEG, k)) == [_SMD]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="balance_report calls confounded groups balanced when the confound is in units above ~1e154",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_balance_report_does_not_call_huge_unit_confounded_groups_balanced():
     unit = balance_report(_POS, _NEG, _POS, _NEG)
@@ -97,11 +87,6 @@ def test_balance_report_does_not_call_huge_unit_confounded_groups_balanced():
     assert (huge.max_abs_smd_after, huge.balanced()) == (_SMD, False)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="balance_report's variance ratio is nan (inf/inf or 0/0) when deviations square out of range",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize("k", [-600, 600], ids=["tiny-units", "huge-units"])
 def test_variance_ratio_does_not_depend_on_units(k):
@@ -130,11 +115,6 @@ def _confounded_frame(scale_exp=0, n_pos=300, n_neg=900, seed=0):
     return df, prob
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="evaluate_confound's balance gate passes a still-confounded match when the confound is in units above ~1e154",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_evaluate_confound_balance_gate_does_not_depend_on_units():
     # Positive control: in its own units the greedy match is refused as still
@@ -151,11 +131,6 @@ def test_evaluate_confound_balance_gate_does_not_depend_on_units():
         evaluate_confound(df_huge, prob_huge, ["gc"], 0.9, name="gc", bootstrap_n=50)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="standardized_mean_differences: column mean overflows to inf for finite values near 2**1023, SMD is nan",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_smd_of_finite_values_near_the_top_of_the_float_range_is_finite():
     top = 2.0**1022
@@ -346,23 +321,22 @@ def test_grouped_delta_of_finite_scores_near_float_max_is_finite():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="grouped_delta_ci: a NaN group label leaks KeyError (nan != nan in the index_of lookup)",
-)
 def test_a_nan_group_label_is_refused_or_resampled_not_a_key_error():
     real, ko = np.array([1.0, 1, 1, 1, 1, 3, 3]), np.zeros(7)
     # Positive control: the same rows with the missing label spelled 5.0.
     ok = grouped_delta_ci(real, ko, np.array([0, 1, 2, 3, 4, 5, 5.0]), n=200)
     assert (ok.n_groups, ok.mean) == (6, 11 / 7)
     # A float group column with a missing value (pandas' NaN). np.unique
-    # collapses the NaNs into one group, but `groups == nan` matches no row and
-    # the dict lookup of a resampled nan misses: Python's KeyError leaks.
+    # collapses the NaNs into one group, but `groups == nan` matched no row and
+    # the dict lookup of a resampled nan missed: Python's KeyError leaked,
+    # until #46 took family membership from np.unique's own codes.
     try:
-        grouped_delta_ci(real, ko, np.array([0, 1, 2, 3, 4, np.nan, np.nan]), n=200)
+        got = grouped_delta_ci(real, ko, np.array([0, 1, 2, 3, 4, np.nan, np.nan]), n=200)
     except ValueError as exc:  # a refusal by this package, naming the argument, is fine
         assert "group" in str(exc)
+    else:
+        # Resampled: NaN is one family and sorts last, as 5.0 does above.
+        assert got == ok
 
 
 # --- sequence.py: dinucleotide_shuffle's float seed arithmetic --------------
