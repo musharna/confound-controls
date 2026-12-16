@@ -74,6 +74,18 @@ def _children() -> list[tuple[int, str]]:
     return sorted(out)
 
 
+def _new_children(before: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """_children() minus the processes already in `before`.
+
+    A child another module started can outlive its test by design:
+    multiprocessing's resource tracker, started by the first spawn-context pool
+    (test_audit_concurrency), runs until pytest exits. It is not this test's
+    leak, so every child check here is relative to the children at its start.
+    """
+    old = {pid for pid, _ in before}
+    return [child for child in _children() if child[0] not in old]
+
+
 def _running(pid: int) -> bool:
     """True if pid exists and is not a zombie."""
     st = _stat(pid)
@@ -92,6 +104,14 @@ class _Unraisable:
 
 @pytest.fixture
 def unraisable(monkeypatch):
+    # Garbage an earlier test left is closed here, before the hook and the fd
+    # baseline, not inside the probe. pytest keeps the last failed or xfailed
+    # test's exception in sys.last_traceback until this test's call phase, so a
+    # pipe its frames hold (test_audit_concurrency's EOFError xfails) only
+    # becomes garbage then; drop that reference first.
+    for name in ("last_type", "last_value", "last_traceback", "last_exc"):
+        monkeypatch.delattr(sys, name, raising=False)
+    gc.collect()
     hook = _Unraisable()
     monkeypatch.setattr(sys, "unraisablehook", hook)
     with warnings.catch_warnings():
@@ -120,16 +140,17 @@ def test_the_probes_see_a_leak(unraisable, tmp_path):
     assert _fds() == before
     assert len(unraisable.seen) == 1 and unraisable.seen[0].startswith("ResourceWarning: unclosed")
 
+    kids = _children()
     pid = os.fork()
     if pid == 0:
         os._exit(0)
     deadline = time.monotonic() + 10
-    while _children() != [(pid, "Z")] and time.monotonic() < deadline:
+    while _new_children(kids) != [(pid, "Z")] and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert _children() == [(pid, "Z")]
+    assert _new_children(kids) == [(pid, "Z")]
     assert not _running(pid)
     os.waitpid(pid, 0)
-    assert _children() == []
+    assert _new_children(kids) == []
     assert _running(os.getpid())
 
 
@@ -411,16 +432,16 @@ def test_mlconfound_worker_closes_the_jobs_file(tmp_path, monkeypatch, unraisabl
 
 def test_with_timeout_releases_child_and_fds_on_success_error_and_timeout(bench):
     _reap()
-    fds = _fds()
+    fds, kids = _fds(), _children()
     try:
         secs, err = bench.with_timeout(lambda: sum(range(10)), 30)
-        assert (type(secs), err, _children(), _fds() - fds) == (float, None, [], set())
+        assert (type(secs), err, _new_children(kids), _fds() - fds) == (float, None, [], set())
 
         def boom():
             raise OSError("disk full")
 
         secs, err = bench.with_timeout(boom, 30)
-        assert (type(secs), err, _children(), _fds() - fds) == (
+        assert (type(secs), err, _new_children(kids), _fds() - fds) == (
             float,
             "OSError: disk full",
             [],
@@ -428,7 +449,7 @@ def test_with_timeout_releases_child_and_fds_on_success_error_and_timeout(bench)
         )
 
         secs, err = bench.with_timeout(lambda: time.sleep(60), 1)
-        assert (secs, err, _children(), _fds() - fds) == (
+        assert (secs, err, _new_children(kids), _fds() - fds) == (
             None,
             "timeout: killed after 1 s",
             [],
@@ -445,10 +466,11 @@ def test_with_timeout_releases_child_and_fds_on_success_error_and_timeout(bench)
 )
 def test_with_timeout_child_dying_without_a_result_is_reported_and_reaped(bench):
     _reap()
+    kids = _children()
     try:
         # Positive control: an ordinary run reports and is reaped.
         secs, err = bench.with_timeout(lambda: 7, 30)
-        assert (err, _children()) == (None, [])
+        assert (err, _new_children(kids)) == (None, [])
 
         # The OOM killer's SIGKILL, from inside the child, before it sends anything.
         try:
@@ -456,7 +478,7 @@ def test_with_timeout_child_dying_without_a_result_is_reported_and_reaped(bench)
             outcome = ("returned", secs, type(err))
         except EOFError:
             outcome = ("EOFError", None, None)
-        left = [state for _, state in _children()]
+        left = [state for _, state in _new_children(kids)]
         assert (outcome, left) == (("returned", None, str), [])
     finally:
         _reap()
