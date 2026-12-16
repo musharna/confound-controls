@@ -44,7 +44,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ._checks import as_index
+from ._checks import as_index, refuse_complex
 
 
 def dinucleotide_counts(seq: str) -> dict:
@@ -339,11 +339,9 @@ def grouped_delta_ci(
     # The float casts below keep only the real part of complex scores, and numpy
     # merely warns, so the interval described numbers the caller never passed.
     # Refuse them before the cast, by name, as incremental_validity does.
-    for name, values in (("real", real), ("ko", ko)):
-        if np.iscomplexobj(values):
-            raise ValueError(
-                f"{name} is complex; casting it to float would drop the imaginary part"
-            )
+    # Asking only the dtype let an object array of complex cells through.
+    refuse_complex(real, "real")
+    refuse_complex(ko, "ko")
     # As bootstrap_auroc: a float n leaked range()'s TypeError, and unlike its
     # three siblings n < 1 was not refused, so np.percentile([]) leaked an
     # IndexError (#39).
