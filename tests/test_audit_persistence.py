@@ -40,7 +40,6 @@ import pytest
 from test_battery import _frame
 
 from confound_controls import (
-    CONFIRMED,
     INVERTED,
     NOT_CONFIRMED,
     AurocCI,
@@ -90,11 +89,21 @@ def _csv(df, **to_csv_kwargs) -> io.StringIO:
     return buf
 
 
-# pandas < 3 parses floats by default with a fast parser that is not
-# round-trip exact: 48 of this fixture's 200 gc values come back 1 ULP off,
-# which moves the SMDs in their last digits. pandas 3 made the exact parser
-# the default and deprecated the argument, so it is asked for only before 3.
-_EXACT_FLOATS = {} if int(pd.__version__.split(".")[0]) >= 3 else {"float_precision": "round_trip"}
+def _default_csv_floats_are_exact() -> bool:
+    """Does this pandas read back, bit for bit, the floats its to_csv wrote?
+
+    Asked of the parser, not inferred from the version. pandas 2.3.3 and 3.0.5
+    (both in uv.lock) parse with a fast parser that is not round-trip exact:
+    48 of this module's 200 gc values come back 1 ULP off, which moves the
+    SMDs in their last digits. pandas 3.1.2 reads them exactly and deprecates
+    `float_precision`. A version cut at 3.0 got 3.0.5 wrong (#54's CI).
+    """
+    x = np.random.default_rng(0).random(1000)
+    text = pd.DataFrame({"x": x}).to_csv(index=False)
+    return np.array_equal(pd.read_csv(io.StringIO(text))["x"].to_numpy(), x)
+
+
+_EXACT_FLOATS = {} if _default_csv_floats_are_exact() else {"float_precision": "round_trip"}
 
 
 def _read_csv(buf, **kwargs) -> pd.DataFrame:
@@ -157,9 +166,12 @@ def test_labels_persisted_as_text_are_refused_not_scored_as_one_class(small, bas
     df, probs = small
     # Positive control: the same frame with numeric labels scores.
     assert _evaluate(df, probs) == baseline
+    # "1" and "0" are neither 1 nor 0, so every row is refused, by the label
+    # check that names the offending values.
     as_text = df.assign(label=df["label"].astype(str))
     with pytest.raises(
-        ValueError, match=r"^confound: need both classes; got 0 positive and 0 negative rows$"
+        ValueError,
+        match=r"^confound: 200 row\(s\) of 'label' are neither 0 nor 1 \(e\.g\. \['1', '0'\]\)\.",
     ):
         _evaluate(as_text, probs)
 
@@ -321,62 +333,79 @@ def _state_without_init(cls, **fields):
     return obj
 
 
+def test_valid_intervals_round_trip_through_pickle_and_swapped_ones_do_not_construct():
+    # The controls for the two xfails below, kept out of their bodies: a strict
+    # xfail passes on ANY failure of its raises= type, so a control inside one
+    # that broke would read as the known defect.
+    good = AurocCI(0.52, 0.45, 0.60)
+    assert pickle.loads(pickle.dumps(good)) == good
+    assert verdict(good, 0.7) != INVERTED
+    knockout, control = GroupedDelta(0.2, -0.1, 0.4, 8), GroupedDelta(0.0, -0.05, 0.05, 8)
+    assert pickle.loads(pickle.dumps(knockout)) == knockout
+    assert confirm_knockout(knockout, control) == NOT_CONFIRMED
+    # The same swapped values the xfails load are refused at construction.
+    with pytest.raises(ValueError, match=r"^AurocCI needs finite values with lo <= hi"):
+        AurocCI(0.52, 0.60, 0.45)
+    with pytest.raises(ValueError, match=r"^GroupedDelta needs finite values with lo <= hi"):
+        GroupedDelta(0.2, 0.4, -0.1, 8)
+
+
+# raises=pytest.fail.Exception pins each of these to "DID NOT RAISE": loading
+# succeeded. Any other exception (a fix raising another message, a TypeError
+# from the load) fails the test instead of passing as the known defect.
 @pytest.mark.xfail(
     strict=True,
+    raises=pytest.fail.Exception,
     reason=(
         "AurocCI's finite/lo<=hi invariant (metrics.py:43) runs only in __init__; "
         "pickle.loads restores a swapped interval that verdict() then calls 'inverted'"
     ),
 )
 def test_a_pickled_auroc_interval_from_before_the_invariant_is_refused_on_load():
-    good = AurocCI(0.52, 0.45, 0.60)
-    assert pickle.loads(pickle.dumps(good)) == good
-    assert verdict(good, 0.7) != INVERTED
-
     swapped = pickle.dumps(_state_without_init(AurocCI, point=0.52, lo=0.60, hi=0.45))
     with pytest.raises(ValueError, match=r"^AurocCI needs finite values with lo <= hi"):
-        loaded = pickle.loads(swapped)
-        # What the caller sees today: a confident verdict on a non-interval.
-        assert verdict(loaded, 0.7) == INVERTED
+        pickle.loads(swapped)
 
 
 @pytest.mark.xfail(
     strict=True,
+    raises=pytest.fail.Exception,
     reason=(
         "GroupedDelta's finite/lo<=hi invariant (sequence.py:304) runs only in __init__; "
         "pickle.loads restores a swapped interval that confirm_knockout() confirms"
     ),
 )
 def test_a_pickled_grouped_delta_from_before_the_invariant_is_refused_on_load():
-    control = GroupedDelta(0.0, -0.05, 0.05, 8)
-    good = GroupedDelta(0.2, -0.1, 0.4, 8)
-    assert pickle.loads(pickle.dumps(good)) == good
-    assert confirm_knockout(good, control) == NOT_CONFIRMED
-
     swapped = pickle.dumps(_state_without_init(GroupedDelta, mean=0.2, lo=0.4, hi=-0.1, n_groups=8))
     with pytest.raises(ValueError, match=r"^GroupedDelta needs finite values with lo <= hi"):
-        loaded = pickle.loads(swapped)
-        assert confirm_knockout(loaded, control) == CONFIRMED
+        pickle.loads(swapped)
+
+
+def test_a_result_with_only_continuous_confounds_equals_its_round_trip_and_its_rerun(small):
+    # Control for the xfail below, kept out of its body (see above).
+    df, probs = small
+    continuous = _evaluate(df, probs, ("gc", "other"))
+    assert pickle.loads(pickle.dumps(continuous)) == continuous
+    assert _evaluate(df, probs, ("gc", "other")) == continuous
+    assert _evaluate(df, probs, ("gc",)) != continuous
 
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason=(
         "balance_report stores float('nan') as the variance ratio of a 0/1 confound "
-        "(balance.py:217), so a ConfoundResult != its own pickle round trip or a rerun"
+        "(balance.py:220), so a ConfoundResult != its own pickle round trip or a rerun"
     ),
 )
 def test_a_result_with_a_binary_confound_equals_its_own_pickle_round_trip(small):
-    df, probs = small
-    # Positive control: with only continuous confounds the round trip is equal.
-    continuous = _evaluate(df, probs, ("gc", "other"))
-    assert pickle.loads(pickle.dumps(continuous)) == continuous
-
-    with_flag = df.assign(cpg=(df["gc"] > 0.5).astype(int))
-    result = _evaluate(with_flag, probs, ("gc", "cpg"))
-    assert np.isnan(result.balance.variance_ratio_after[1])
     # A cache check "is the stored result the one this run computes?" says no
     # for the identical computation, whether stored by pickle or recomputed.
+    # No precondition on the NaN here: a fix that stores something else must
+    # XPASS, not fail early and pass as this defect.
+    df, probs = small
+    with_flag = df.assign(cpg=(df["gc"] > 0.5).astype(int))
+    result = _evaluate(with_flag, probs, ("gc", "cpg"))
     assert pickle.loads(pickle.dumps(result)) == result
     assert _evaluate(with_flag, probs, ("gc", "cpg")) == result
 
@@ -530,23 +559,24 @@ def test_read_fasta_reads_the_committed_plasmid_and_crlf_files(bench, tmp_path):
     # Control: a file with no header is read as all sequence.
     (tmp_path / "bare.fna").write_text("ACGT\nTT\n")
     assert bench.read_fasta(tmp_path / "bare.fna") == "ACGTTT"
+    # Control for the BOM xfail below: the same file without a BOM.
+    (tmp_path / "plain.fna").write_text(">rec x\nACGT\nacgt\n", encoding="utf-8")
+    assert bench.read_fasta(tmp_path / "plain.fna") == "ACGTACGT"
 
 
 @needs_bench
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason=(
         "bench read_fasta (bench/run.py:591) keeps a UTF-8 BOM, so the header line "
         "of a BOM-prefixed FASTA is read as sequence"
     ),
 )
 def test_read_fasta_skips_the_header_of_a_file_saved_with_a_byte_order_mark(bench, tmp_path):
-    plain, bom = tmp_path / "plain.fna", tmp_path / "bom.fna"
-    plain.write_text(">rec x\nACGT\nacgt\n", encoding="utf-8")
-    bom.write_text(">rec x\nACGT\nacgt\n", encoding="utf-8-sig")
-    assert bom.read_bytes()[:3] == b"\xef\xbb\xbf"
-    assert bench.read_fasta(plain) == "ACGTACGT"
-    # Today: '﻿>REC XACGTACGT', header and all, handed to the shufflers.
+    bom = tmp_path / "bom.fna"
+    bom.write_bytes(b"\xef\xbb\xbf>rec x\nACGT\nacgt\n")
+    # Today: '\ufeff>REC XACGTACGT', header and all, handed to the shufflers.
     assert bench.read_fasta(bom) == "ACGTACGT"
 
 
@@ -588,7 +618,7 @@ def test_mlconfound_jobs_reach_the_worker_and_come_back_in_order(bench, tmp_path
     rng = np.random.default_rng(3)
     jobs = [
         (rng.integers(0, 2, 30), rng.normal(size=30), rng.normal(size=30), 100 + k)
-        for k in range(12)  # past 10, where "y_10" sorts before "y_2"
+        for k in range(12)  # past 10: an npz enumerated by sorted name would give y_10 before y_2
     ]
     returncodes.append(0)
     out = bench.run_mlconfound(jobs)
