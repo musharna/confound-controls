@@ -86,11 +86,18 @@ def _rebuild_confound_result(d: dict) -> ConfoundResult:
     )
 
 
+# pandas < 3 parses floats with its fast "high" precision parser by default,
+# which can be one ulp off what to_csv wrote (CI, pandas 2.3.3:
+# 0.48704672339479405 read back as 0.487046723394794). "round_trip" is exact.
+# pandas 3 parses exactly by default and deprecates the option.
+_EXACT_FLOATS = {"float_precision": "round_trip"} if int(pd.__version__.split(".")[0]) < 3 else {}
+
+
 def _csv_round_trip(df: pd.DataFrame, **read_kw) -> pd.DataFrame:
     buf = io.StringIO()
     df.to_csv(buf, index=False)
     buf.seek(0)
-    return pd.read_csv(buf, **read_kw)
+    return pd.read_csv(buf, **{**_EXACT_FLOATS, **read_kw})
 
 
 def _results():
@@ -271,7 +278,7 @@ def test_evaluate_confound_is_identical_on_a_csv_round_tripped_frame():
 
     # Negative control: labels read back as text are not 0/1, and are refused.
     as_text = _csv_round_trip(df, dtype=str)
-    with pytest.raises(ValueError, match="need both classes; got 0 positive and 0 negative"):
+    with pytest.raises(ValueError, match=r"300 row\(s\) of 'label' are neither 0 nor 1"):
         cc.evaluate_confound(as_text, probs, ["gc", "CpG‰"], 0.8, **_EVAL)
 
 
