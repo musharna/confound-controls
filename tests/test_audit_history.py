@@ -773,8 +773,14 @@ def test_247bdb7_a_str_or_bytes_seed_survives_the_retry():
     # Was: the retry computed `seed + 7919 * k`, a TypeError on a str seed.
     for seed in ("a", b"a"):
         assert cc.dinucleotide_shuffle(SEQ, seed) == cc.ShuffleResult(SEQ_SEED_A, True, 34)
-    r = cc.dinucleotide_shuffle(SEQ, None)  # OS-seeded: not pinnable, must not crash
-    assert r.changed and _counts_equal(r.sequence, SEQ)
+    # None is OS-seeded, so its outcome cannot be pinned, and about 1 seed in 4
+    # exhausts all 50 attempts on SEQ. Assert only what holds for every
+    # outcome. Twenty calls all but guarantee the retry runs; it used to crash.
+    for _ in range(20):
+        r = cc.dinucleotide_shuffle(SEQ, None)
+        assert _counts_equal(r.sequence, SEQ)
+        assert r.changed == (r.sequence != SEQ)
+        assert 1 <= r.attempts <= 50
     # Positive control: an int seed retries exactly as it did before the fix.
     assert cc.dinucleotide_shuffle(SEQ, 3) == cc.ShuffleResult(SEQ_SEED3, True, 29)
 
@@ -824,15 +830,22 @@ def test_408e0d1_recovery_refuses_a_non_finite_anchor():
     with pytest.raises(
         ValueError,
         match=_msg(
-            "recovery needs a finite AUROC and anchor; got auroc=0.9, anchor=nan. A NaN "
-            "AUROC is no measurement (recent scikit-learn returns one when the labels "
-            "hold a single class), and an infinite one is not an AUROC."
+            "anchor must be an AUROC, a finite number in [0, 1]; got nan. Recovery is a "
+            "ratio of distances from chance, so NaN, an infinity or a percentage would "
+            "rescale every verdict silently."
         ),
     ):
         # Was: `nan <= 0.5` is False, so this said PARTIAL.
         cc.verdict(cc.AurocCI(0.9, 0.85, 0.95), anchor=float("nan"))
-    with pytest.raises(ValueError, match=r"^recovery needs a finite AUROC and anchor; got auroc"):
+    # The wording is 3e22b0b's, which widened 408e0d1's finite check to [0, 1].
+    with pytest.raises(
+        ValueError, match=r"^anchor must be an AUROC, a finite number in \[0, 1\]; got inf\."
+    ):
         cc.recovery(0.9, float("inf"))  # was: 0.0, so nothing could be robust
+    with pytest.raises(
+        ValueError, match=r"^auroc must be an AUROC, a finite number in \[0, 1\]; got nan\."
+    ):
+        cc.recovery(float("nan"), 0.8)
     # Positive control: (0.75 - 0.5) / (1.0 - 0.5), exact in binary.
     assert cc.recovery(0.75, 1.0) == 0.5
 
@@ -970,19 +983,16 @@ def test_extraction_the_anchor_is_required_not_a_study_constant():
 
 
 # --------------------------------------------------------------------------
-# Still live: siblings of fixed bugs that the sweeps missed (strict xfail)
+# 2a21783, 7baf86b, 10711b6: complex cells in an object array, the dtype-only
+# guards. Filed here as strict xfails, then fixed on master.
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="match_negatives checks only the dtype for complex input, so an object "
-    "array of complex cells is matched on its real part (matching.py:263)",
-)
-def test_open_match_negatives_refuses_complex_cells_in_an_object_array():
+def test_2a21783_match_negatives_refuses_complex_cells_in_an_object_array():
     # 2dd9d84 refused complex ndarrays; abb10d9 taught propensity_logit to look
-    # inside object arrays, but match_negatives casts before propensity_logit
-    # sees anything, so neither method is protected.
+    # inside object arrays, but match_negatives cast before propensity_logit
+    # saw anything, so neither method was protected: the match was made on the
+    # real part with only a ComplexWarning.
     for method in ("nearest", "propensity"):
         with pytest.raises(
             ValueError,
@@ -996,14 +1006,10 @@ def test_open_match_negatives_refuses_complex_cells_in_an_object_array():
     assert r.matched_ids == ["a", "b"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="grouped_delta_ci checks only the dtype for complex input, so an object "
-    "array of complex scores is cut to its real part (sequence.py:335)",
-)
-def test_open_grouped_delta_ci_refuses_complex_cells_in_an_object_array():
-    # 2e7e9f5's guard asks np.iscomplexobj, which reads the dtype; the 12-10
-    # lesson says a guard judges the values themselves.
+def test_7baf86b_grouped_delta_ci_refuses_complex_cells_in_an_object_array():
+    # 2e7e9f5's guard asked np.iscomplexobj, which reads the dtype; the 12-10
+    # lesson says a guard judges the values themselves. Was: GroupedDelta(1.0,
+    # 1.0, 1.0, 10), the 0.5j knockout effect gone, with a ComplexWarning.
     real = np.arange(1.0, 11.0)
     with pytest.raises(
         ValueError,
@@ -1015,13 +1021,9 @@ def test_open_grouped_delta_ci_refuses_complex_cells_in_an_object_array():
     ) == cc.GroupedDelta(1.0, 1.0, 1.0, 10)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="incremental_validity checks only the dtype for complex input, so an object "
-    "array of complex features is cut to its real part (incremental.py:170)",
-)
-def test_open_incremental_validity_refuses_complex_cells_in_an_object_array():
-    # The 12-10 lesson names this guard as having the gap; it was not fixed.
+def test_10711b6_incremental_validity_refuses_complex_cells_in_an_object_array():
+    # The 12-10 lesson named this guard as having the gap. Was: a DeltaResult
+    # on the real part, with a ComplexWarning.
     y = np.r_[np.zeros(10), np.ones(10)]
     with pytest.raises(
         ValueError,
@@ -1031,11 +1033,16 @@ def test_open_incremental_validity_refuses_complex_cells_in_an_object_array():
     assert _incremental_case(y.astype(object)).verdict == cc.ADDS
 
 
+# --------------------------------------------------------------------------
+# Still live: siblings of fixed bugs that the sweeps missed (strict xfail)
+# --------------------------------------------------------------------------
+
+
 @pytest.mark.xfail(
     strict=True,
     raises=KeyError,
     reason="grouped_delta_ci leaks KeyError(nan) when a group label is NaN: np.unique "
-    "merges the NaNs but the resampled NaN is a new key (sequence.py:373-377)",
+    "merges the NaNs but the resampled NaN is a new key (sequence.py:371-375)",
 )
 def test_open_grouped_delta_ci_takes_a_nan_group_label_without_a_key_error():
     # A missing group label (pandas' NaN in a float column) is the kind of
