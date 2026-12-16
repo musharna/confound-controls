@@ -161,38 +161,46 @@ def test_issue_39_observation_2_a_nan_score_never_becomes_an_interval():
 
 
 # --------------------------------------------------------------------------
-# #39's crash class, still open on master: strict xfails.
+# #39's crash class: strict xfails while open, ordinary tests once fixed.
 # --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "missing",
+    ("missing", "labelled"),
     [
-        pytest.param(np.r_[np.arange(9.0), np.nan], id="float-nan"),
+        pytest.param(np.r_[np.arange(9.0), np.nan], np.arange(10.0), id="float-nan"),
         pytest.param(
             np.array(["NaT"] + [f"2020-01-0{i}" for i in range(1, 10)], dtype="datetime64[D]"),
+            np.array(
+                ["2020-01-10"] + [f"2020-01-0{i}" for i in range(1, 10)], dtype="datetime64[D]"
+            ),
             id="datetime-nat",
         ),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="grouped_delta_ci: a missing (NaN/NaT) group label leaks a bare KeyError",
-)
-def test_grouped_delta_ci_refuses_a_missing_group_label_by_name(missing):
-    # sequence.py:373-377. np.unique keeps one NaN, `groups == nan` matches
-    # nothing, and the dict keyed by that NaN cannot be looked up again with
-    # the fresh NaN scalar rng.choice draws, so KeyError: np.float64(nan).
-    # A pandas float column with one missing family is enough to hit it.
+def test_grouped_delta_ci_refuses_or_counts_a_missing_group_label(missing, labelled):
+    # Before #46, np.unique kept one NaN, `groups == nan` matched nothing, and
+    # the dict keyed by that NaN could not be looked up again with the fresh
+    # NaN scalar rng.choice drew, so KeyError: np.float64(nan). A pandas float
+    # column with one missing family was enough to hit it. #46 decided that
+    # every NaN label is one family (the docstring says so), as
+    # test_audit_apimisuse and test_audit_numerics accept. Either fix ends the
+    # crash class: refuse by name, or count the missing family as one family,
+    # in which case the interval is exactly that of the same rows with the
+    # missing label spelled as a real one that sorts where NaN/NaT sort (last).
     # Positive control: the same rows with every group labelled give the
     # exact mean.
     good = grouped_delta_ci(REAL, KO, GROUPS, n=200)
     assert isinstance(good, GroupedDelta)
     assert good.mean == 4.5
     assert good.n_groups == 10
-    with pytest.raises(ValueError, match=r"\bgroups\b"):
-        grouped_delta_ci(REAL, KO, missing, n=200)
+    try:
+        got = grouped_delta_ci(REAL, KO, missing, n=200)
+    except ValueError as err:
+        assert re.search(r"\bgroups\b", str(err)), str(err)
+        return
+    assert got == grouped_delta_ci(REAL, KO, labelled, n=200)
+    assert (got.mean, got.n_groups) == (4.5, 10)
 
 
 def _int_seed_and_float_seed_cases():
