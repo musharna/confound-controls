@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from ._checks import as_index
+from ._checks import as_index, require_threshold
 
 # Verdict vocabulary. `INCONCLUSIVE` has no counterpart in the source, which
 # had no way to say "this interval is too wide to decide" and folded those
@@ -104,19 +104,22 @@ def recovery(auroc: float, anchor: float) -> float:
 
     `anchor` is the unmatched/uncontrolled AUROC this result is being compared
     against. An anchor at or below chance makes the ratio meaningless rather
-    than merely large, so it is refused; so is a NaN or infinite `auroc` or
-    `anchor`.
+    than merely large, so it is refused. So is anything that is not an AUROC
+    -- NaN, an infinity, a value outside [0, 1] -- in either argument.
     """
-    # `anchor <= 0.5` is False for NaN, so a NaN anchor (what recent
-    # scikit-learn returns for single-class labels) got through and verdict
-    # scored against it; an infinite anchor made every recovery 0. As AurocCI
-    # (#42): a guard against non-measurements asks isfinite.
-    if not (np.isfinite(auroc) and np.isfinite(anchor)):
-        raise ValueError(
-            f"recovery needs a finite AUROC and anchor; got auroc={auroc}, anchor={anchor}. "
-            f"A NaN AUROC is no measurement (recent scikit-learn returns one when the "
-            f"labels hold a single class), and an infinite one is not an AUROC."
-        )
+    # `anchor <= 0.5` is False for NaN, so a NaN anchor -- a baseline whose own
+    # computation failed, as recent scikit-learn's roc_auc_score does on
+    # single-class labels -- gave recovery NaN, and verdict, whose `>=` is False
+    # for NaN too, classified the interval as if no recovery bar existed: a
+    # confident "partial". An anchor passed as a percentage (62.9 for 0.629)
+    # shrank every recovery a hundredfold, the same way, without a word.
+    for arg, value in (("auroc", auroc), ("anchor", anchor)):
+        if not (np.isfinite(value) and 0.0 <= value <= 1.0):
+            raise ValueError(
+                f"{arg} must be an AUROC, a finite number in [0, 1]; got {value}. "
+                f"Recovery is a ratio of distances from chance, so NaN, an "
+                f"infinity or a percentage would rescale every verdict silently."
+            )
     if anchor <= 0.5:
         raise ValueError(
             f"anchor must be above chance to divide by its signal; got {anchor}. "
@@ -143,6 +146,12 @@ def verdict(
     `max_ci_width` is opt-in because the source had no such concept, and adding
     it silently would reclassify existing results.
     """
+    # A NaN threshold fails every comparison: a NaN recovery_threshold made no
+    # result robust, a NaN max_ci_width made none inconclusive, and either way
+    # a verdict came back as if the threshold had been met or missed.
+    require_threshold(recovery_threshold, "recovery_threshold")
+    if max_ci_width is not None:
+        require_threshold(max_ci_width, "max_ci_width")
     if max_ci_width is not None and (ci.hi - ci.lo) > max_ci_width:
         return INCONCLUSIVE
     if recovery(ci.point, anchor) >= recovery_threshold and ci.excludes_chance:
