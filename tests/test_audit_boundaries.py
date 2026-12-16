@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import linecache
 import random
+import re
 from pathlib import Path
 
 import numpy as np
@@ -93,21 +94,39 @@ def test_recovery_at_the_chance_edge_of_the_anchor():
     assert cc.recovery(0.75, 1.0) == 0.5
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="recovery accepts an AUROC or anchor outside [0, 1] and returns a ratio",
-)
 @pytest.mark.parametrize(
-    ("auroc", "anchor", "returned_today"),
-    [(0.75, 1.5, 0.25), (1.5, 0.75, 4.0), (-0.5, 0.75, -4.0)],
-    ids=["anchor-1.5", "auroc-1.5", "auroc-minus-0.5"],
+    ("auroc", "anchor", "bad"),
+    [
+        (0.75, 1.5, "anchor"),
+        (0.75, float(_UP(1.0, 2.0)), "anchor"),
+        (1.5, 0.75, "auroc"),
+        (float(_UP(1.0, 2.0)), 0.75, "auroc"),
+        (-0.5, 0.75, "auroc"),
+        (float(_UP(0.0, -1.0)), 0.75, "auroc"),
+    ],
+    ids=[
+        "anchor-1.5",
+        "anchor-ulp-above-1",
+        "auroc-1.5",
+        "auroc-ulp-above-1",
+        "auroc-minus-0.5",
+        "auroc-ulp-below-0",
+    ],
 )
-def test_recovery_refuses_a_value_that_is_not_an_auroc(auroc, anchor, returned_today):
-    # Positive control: the same arithmetic inside [0, 1] is a ratio.
+def test_recovery_refuses_a_value_that_is_not_an_auroc(auroc, anchor, bad):
+    # Was a strict xfail on this PR (0.25, 4.0 and -4.0 came back); fixed on
+    # master by "fix(metrics): refuse a non-AUROC anchor ...". Kept as a
+    # regression test with the exact edges of [0, 1].
+    # Positive control: both ends of the range itself are AUROCs.
     assert cc.recovery(0.75, 1.0) == 0.5
-    with pytest.raises(ValueError):
-        assert cc.recovery(auroc, anchor) == returned_today
+    assert cc.recovery(1.0, 0.75) == 2.0
+    assert cc.recovery(0.0, 0.75) == -2.0
+    value = anchor if bad == "anchor" else auroc
+    with pytest.raises(
+        ValueError,
+        match=rf"^{bad} must be an AUROC, a finite number in \[0, 1\]; got {re.escape(str(value))}\. ",
+    ):
+        cc.recovery(auroc, anchor)
 
 
 def test_auroc_ci_excludes_chance_is_strict_at_one_half_from_either_side():
