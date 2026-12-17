@@ -105,6 +105,16 @@ class ShuffleResult:
         return self
 
 
+def _is_nan(x) -> bool:
+    """True for every NaN a number type can hold: the one value unequal to itself."""
+    # Deliberately self-compared: math.isnan misses Decimal and complex, and
+    # cmath.isnan overflows on a huge int; `x != x` asks the type itself.
+    try:
+        return bool(x != x)  # noqa: PLR0124 - NaN is the value unequal to itself
+    except ArithmeticError:  # decimal's signaling NaN refuses even to compare
+        return True
+
+
 def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResult:
     """Altschul-Erikson shuffle preserving exact dinucleotide counts.
 
@@ -131,6 +141,15 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
     # result reported attempts=-1, which require_changed() blamed on the seq.
     if attempts < 0:
         raise ValueError(f"attempts must be 0 or more, got {attempts}")
+    # random.Random seeds a number from its hash, and since Python 3.10 a NaN
+    # hashes by object identity, so float("nan") gave a different shuffle from
+    # one call to the next, and every retry (reseeded from NaN + 7919 * k, a
+    # fresh NaN) another again. A NaN names no stream; refuse it by name.
+    if isinstance(seed, numbers.Number) and _is_nan(seed):
+        raise ValueError(
+            f"seed is {seed!r}; a NaN seed hashes by object identity, so it "
+            f"cannot reproduce a shuffle. Pass an int, a finite float, a str or bytes"
+        )
     if len(seq) < 3:
         return ShuffleResult(seq, False, 0)
 
@@ -382,7 +401,15 @@ def grouped_delta_ci(
         )
 
     rng = np.random.RandomState(seed)
-    rows_of = [np.flatnonzero(codes == k) for k in range(len(uniq))]
+    # One stable sort of the codes lists every family's rows in O(n log n).
+    # `flatnonzero(codes == k)` per family passed over every row once per
+    # family, O(rows * families): 10**12 element tests for 10**6 unclustered
+    # rows. Stable, so each family's rows stay in ascending order and every
+    # resample concatenates exactly the rows, in exactly the order, it did.
+    order = np.argsort(codes, kind="stable")
+    # Every code in range(len(uniq)) occurs, so bincount has one count per
+    # family; [:-1] drops the end offset, so there is one slice per family.
+    rows_of = np.split(order, np.cumsum(np.bincount(codes))[:-1])
     stats = []
     for _ in range(n):
         # choice(k, k) draws the same indices choice(uniq, k) did, so every

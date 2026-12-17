@@ -6,6 +6,37 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `dinucleotide_shuffle` (and so `knockout_span`) accepted a NaN seed and
+  gave a different shuffle from call to call: `random.Random` seeds a number
+  from its hash, and since Python 3.10 a NaN hashes by object identity, so
+  the result followed where the NaN sat in memory. Every NaN a number type
+  can hold (float, numpy floats, complex, `Decimal` NaN and sNaN) is now
+  refused with a `ValueError` naming `seed`, before any draw. Every other
+  seed shuffles exactly as before; an infinity is hashed by value and stays
+  reproducible.
+- `grouped_delta_ci` indexed families with one pass over every row per family
+  (`flatnonzero(codes == k)`), O(rows x families): 4,000 unclustered rows
+  scanned 16 million elements, 10**6 rows would scan 10**12. One stable
+  argsort of `np.unique`'s codes now lists every family's rows in
+  O(n log n). Each family's rows keep their row order, so every interval is
+  unchanged to the bit (checked against the previous code on NaN, object,
+  datetime and 2-D labels).
+
+- `assert_ablation_changed_input` crashed on object input whose cells do not
+  compare to a bool, whether or not the ablation had changed anything: a
+  pandas string or nullable column with a missing value (`pd.NA`) leaked
+  `TypeError: boolean value of NA is ambiguous`, and an object column of
+  per-sample arrays (embeddings in a DataFrame) leaked numpy's `ValueError:
+  The truth value of an array with more than one element is ambiguous`. A
+  ragged list (token lists of different lengths) leaked numpy's
+  "inhomogeneous shape" `ValueError`. Where numpy cannot compare object input
+  in one call, it is now compared cell by cell: `pd.NA` is a missing value,
+  missing on both sides counting as unchanged as NaN already did, and a cell
+  holding two or more values is compared as an array by the same rules as a
+  whole input (float error inside `np.allclose`'s tolerance is no change, NaN
+  matches NaN). A ragged list becomes an object array of its rows. Input numpy
+  could already compare gets the same answer as before, by the same single
+  comparison.
 - `grouped_delta_ci` resampled families by a different rule from the one it
   counted them by. `n_groups` and the mean come from `np.unique` over every
   element, but each family's rows were collected with `groups == label` and

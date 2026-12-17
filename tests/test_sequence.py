@@ -1,5 +1,6 @@
 """Sequence ablation: the shuffle, the span controls, and the cluster bootstrap."""
 
+import decimal
 import random
 import re
 import subprocess
@@ -316,6 +317,33 @@ def test_grouped_delta_ci_is_pinned_at_its_defaults():
     assert grouped_delta_ci(_REAL, _KO, _FAMILY) == _PINNED
     # The defaults are the ones the signature states.
     assert grouped_delta_ci(_REAL, _KO, _FAMILY, n=2000, seed=42, min_groups=5) == _PINNED
+
+
+def test_grouped_delta_ci_resamples_each_familys_rows_in_row_order():
+    # The family index is one stable argsort of np.unique's codes. An unstable
+    # sort draws the same rows in another order, and a float mean of the same
+    # values in another order can differ in the last bit, so the interval
+    # changes. Reference by hand: each family's rows found one by one, in row
+    # order, then the same draws as the function. 400 rows in 7 families is
+    # far past the 16 elements below which numpy's quicksort is an insertion
+    # sort, and so stable by accident.
+    rs = np.random.RandomState(1)
+    rows = 400
+    groups = rs.randint(0, 7, rows)
+    real, ko = rs.normal(size=rows), rs.normal(size=rows)
+    d = real - ko
+    families = sorted(set(groups.tolist()))
+    rows_of = [[i for i in range(rows) if groups[i] == g] for g in families]
+    draws = np.random.RandomState(42)
+    stats = []
+    for _ in range(200):
+        drawn = draws.choice(len(families), len(families), replace=True)
+        stats.append(float(d[[i for k in drawn for i in rows_of[k]]].mean()))
+    lo, hi = np.percentile(stats, [2.5, 97.5])
+    expected = GroupedDelta(float(d.mean()), float(lo), float(hi), 7)
+    assert grouped_delta_ci(real, ko, groups, n=200) == expected
+    # Positive control: relabelling the families (same partition) changes nothing.
+    assert grouped_delta_ci(real, ko, groups * 10 + 3, n=200) == expected
 
 
 def test_five_families_clear_the_default_bar_and_four_do_not():
@@ -1001,6 +1029,38 @@ def test_a_seed_random_accepts_survives_the_retry(seed):
     assert dinucleotide_shuffle("ACGTTGCA" * 5, "x") == ShuffleResult(
         "ACGTTGTGTTTTGTTGCAACAACGCACGTGCACGCGCAAA", True, 1
     )
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(lambda: float("nan"), id="float"),
+        pytest.param(lambda: np.float64("nan"), id="np.float64"),
+        pytest.param(lambda: np.float32("nan"), id="np.float32"),
+        pytest.param(lambda: complex(float("nan"), 0.0), id="complex"),
+        pytest.param(lambda: decimal.Decimal("NaN"), id="Decimal-NaN"),
+        pytest.param(lambda: decimal.Decimal("sNaN"), id="Decimal-sNaN"),
+    ],
+)
+def test_a_nan_seed_is_refused_by_name(make):
+    # random.Random seeds a number from its hash, and from Python 3.10 a NaN
+    # hashes by object identity: the same seed gave a different shuffle on
+    # each call, depending on where the NaN sat in memory (the numerics
+    # audit's 20 NaNs gave 5-6 shuffles on one CI run and 1 on the next).
+    # Which other NaNs random.Random takes depends on the Python (3.10 takes
+    # all but sNaN), so every one is refused, before any draw, naming seed.
+    # Positive controls: a finite float and an infinity (hashed by value)
+    # shuffle reproducibly, an infinity in a fresh object too.
+    assert dinucleotide_shuffle(_NEEDS_A_RETRY, 1.5) == ShuffleResult(
+        "AACAGCACACCCGAGACCGCT", True, 3
+    )
+    inf = dinucleotide_shuffle(_NEEDS_A_RETRY, float("inf"))
+    assert dinucleotide_shuffle(_NEEDS_A_RETRY, float("1e999")) == inf
+    for seq in (_NEEDS_A_RETRY, "AC"):  # a span too short to shuffle as well
+        with pytest.raises(ValueError, match=r"^seed is .*NaN seed hashes by object identity"):
+            dinucleotide_shuffle(seq, make())
+    with pytest.raises(ValueError, match=r"^seed is "):
+        knockout_span("TT" + _NEEDS_A_RETRY + "TT", 2, 2 + len(_NEEDS_A_RETRY), make())
 
 
 @pytest.mark.parametrize("seed", [np.int64(3), np.int32(3), np.uint8(3)], ids=repr)
