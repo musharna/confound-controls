@@ -75,8 +75,19 @@ def paired_delta_auroc(
         raise ValueError(
             f"lengths differ: y={len(y)}, base={len(p_base)}, augmented={len(p_augmented)}"
         )
-    if len(np.unique(y)) < 2:
+    classes = np.unique(y)
+    if len(classes) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    # roc_auc_score's own refusal of a third class names its `multi_class`
+    # argument, which this function does not take.
+    if len(classes) > 2:
+        raise ValueError(
+            f"AUROC needs a binary y; got {len(classes)} classes: {classes[:5].tolist()}"
+            + (" ..." if len(classes) > 5 else "")
+        )
+    # roc_auc_score scores the larger label as the positive class, whatever
+    # the labels are spelled: -1/1, 1/2, False/True or two strings.
+    negative, positive = classes
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
@@ -105,7 +116,7 @@ def paired_delta_auroc(
         raise ValueError(
             f"only {len(deltas)} of {n} resamples contained both classes; the "
             f"interval would rest on too few replicates to mean anything "
-            f"(n_pos={int((y == 1).sum())}, n_neg={int((y == 0).sum())})"
+            f"(n_pos={int((y == positive).sum())}, n_neg={int((y == negative).sum())})"
         )
 
     deltas_arr = np.asarray(deltas)
@@ -176,8 +187,19 @@ def incremental_validity(
 
     X_train_confounds = np.asarray(X_train_confounds, dtype=float)
     X_test_confounds = np.asarray(X_test_confounds, dtype=float)
-    feature_train = np.asarray(feature_train, dtype=float).reshape(-1, 1)
-    feature_test = np.asarray(feature_test, dtype=float).reshape(-1, 1)
+    feature_train = np.asarray(feature_train, dtype=float)
+    feature_test = np.asarray(feature_test, dtype=float)
+    # One feature: one value per row. Flattening a (rows, 2) feature gave it
+    # 2 * rows rows, and the row check below then named a count the caller's
+    # array does not have. A single row is accepted, as it always was.
+    for name, values in (("feature_train", feature_train), ("feature_test", feature_test)):
+        if sum(d > 1 for d in values.shape) > 1:
+            raise ValueError(
+                f"{name} must hold one value per row (a 1-D array, a single column "
+                f"or a single row); got shape {values.shape}"
+            )
+    feature_train = feature_train.reshape(-1, 1)
+    feature_test = feature_test.reshape(-1, 1)
 
     if X_train_confounds.shape[0] != feature_train.shape[0]:
         raise ValueError(
