@@ -8,10 +8,9 @@ bugs fixed at extraction (described in the module docstrings and in 1551a09,
 the first commit) have no buggy parent, so those tests were seen to fail on a
 scratch copy of the package with the old code put back.
 
-The `xfail(strict=True)` tests at the end are bugs of the same classes that
-are still live: siblings the lessons say to sweep for, which the sweep missed.
-Each one fails today for the reason in its `reason=`; once fixed it XPASSes,
-which strict mode turns into a failure, so the mark has to come off with the fix.
+The tests at the end (2a21783 onward) began as strict xfails: siblings of
+fixed bugs that the lessons' sweeps had missed. Master fixed each one after
+this file recorded it, so they are now plain regression tests like the rest.
 
 The package is imported as a module, not by name, so a test of a function
 that did not exist yet at an old commit fails alone instead of breaking the
@@ -1034,42 +1033,32 @@ def test_10711b6_incremental_validity_refuses_complex_cells_in_an_object_array()
 
 
 # --------------------------------------------------------------------------
-# Still live: siblings of fixed bugs that the sweeps missed (strict xfail)
+# 1a6bf8f, 1943959: filed here as strict xfails, then fixed on master
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="grouped_delta_ci leaks KeyError(nan) when a group label is NaN: np.unique "
-    "merges the NaNs but the resampled NaN is a new key (sequence.py:371-375)",
-)
-def test_open_grouped_delta_ci_takes_a_nan_group_label_without_a_key_error():
+def test_1a6bf8f_grouped_delta_ci_resamples_a_nan_group_label_as_one_family():
     # A missing group label (pandas' NaN in a float column) is the kind of
-    # input the #39 lesson says to try on every path. Whether the fix refuses
-    # it or resamples the NaN rows as one family, a bare KeyError is neither.
+    # input the #39 lesson says to try on every path. Was: np.unique merged the
+    # NaNs into one family, but each NaN rng.choice drew was a new dict key, so
+    # the first resample that drew it leaked a bare KeyError: nan.
     groups = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, np.nan, np.nan])
     real = np.r_[np.ones(10), 3.0, 3.0]
-    try:
-        r = cc.grouped_delta_ci(real, np.zeros(12), groups, n=200)
-    except ValueError as e:
-        assert "group" in str(e)
-    else:
-        assert (r.mean, r.n_groups) == (16 / 12, 6)
-    # Positive control: the same rows with the NaN family labelled 5.
+    nan_family = cc.grouped_delta_ci(real, np.zeros(12), groups, n=200)
+    # Positive control: the same rows with the NaN family labelled 5 give the
+    # same result, field by field, so the NaN rows are resampled as one family.
     labelled = np.where(np.isnan(groups), 5, groups)
-    r = cc.grouped_delta_ci(real, np.zeros(12), labelled, n=200)
-    assert (r.mean, r.n_groups) == (16 / 12, 6)
+    named = cc.grouped_delta_ci(real, np.zeros(12), labelled, n=200)
+    assert named == cc.GroupedDelta(16 / 12, 1.0, 2.0, 6)
+    assert nan_family == named
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_shuffle accepts a negative attempts and returns "
-    "ShuffleResult(attempts=-1), blamed on the sequence (sequence.py:129)",
-)
-def test_open_dinucleotide_shuffle_refuses_a_negative_attempts():
-    # 447e3f0 checked that `attempts` is an integer but not that it is a count:
-    # the n < 1 refusal of the four bootstraps was not swept to it.
-    with pytest.raises(ValueError, match="attempts"):
+def test_1943959_dinucleotide_shuffle_refuses_a_negative_attempts():
+    # 447e3f0 checked that `attempts` is an integer but not that it is a count.
+    # Was: ShuffleResult(seq, changed=False, attempts=-1), which
+    # require_changed() then blamed on the sequence.
+    with pytest.raises(ValueError, match=_msg("attempts must be 0 or more, got -1")):
         cc.dinucleotide_shuffle(SEQ, 0, attempts=-1)
-    assert cc.dinucleotide_shuffle(SEQ, 0, attempts=50).attempts == 15
+    # Positive controls: 0 still means "try nothing", and the default budget shuffles.
+    assert cc.dinucleotide_shuffle(SEQ, 0, attempts=0) == cc.ShuffleResult(SEQ, False, 0)
+    assert cc.dinucleotide_shuffle(SEQ, 0, attempts=50) == cc.ShuffleResult(SEQ_SEED0, True, 15)
