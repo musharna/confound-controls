@@ -118,13 +118,25 @@ _AUROC_ENTRIES = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="a 3-class y reaches scikit-learn, whose refusal names `multi_class`, "
-    "an argument these functions do not take",
+@pytest.mark.parametrize(
+    "entry",
+    [
+        # paired_delta_auroc refuses a third class itself, naming y (#50).
+        "paired_delta_auroc",
+        *[
+            pytest.param(
+                name,
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    raises=MisuseNotCaught,
+                    reason="a 3-class y reaches scikit-learn, whose refusal names "
+                    "`multi_class`, an argument these functions do not take",
+                ),
+            )
+            for name in ("bootstrap_auroc", "ablation_control")
+        ],
+    ],
 )
-@pytest.mark.parametrize("entry", list(_AUROC_ENTRIES))
 def test_three_label_values_are_refused_naming_y(entry):
     call, _ = _AUROC_ENTRIES[entry]
     # Positive control: two label values are scored, as the pair count says
@@ -159,17 +171,9 @@ def test_a_two_column_score_matrix_is_refused_naming_the_score_argument(entry):
 @pytest.mark.parametrize(
     "entry",
     [
-        # Reads `.shape[0]` of the 0-d object array np.asarray makes of an
-        # iterator: IndexError "tuple index out of range".
-        pytest.param(
-            "bootstrap_auroc",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=IndexError,
-                reason="labels given as a one-shot iterator leak IndexError "
-                "'tuple index out of range', naming no argument",
-            ),
-        ),
+        # np.asarray makes a 0-d object array of an iterator; bootstrap_auroc
+        # refuses a 0-d y by name (#51) instead of reading its `.shape[0]`.
+        "bootstrap_auroc",
         # Call len() on it: TypeError "len() of unsized object".
         *[
             pytest.param(
