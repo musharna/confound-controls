@@ -385,3 +385,130 @@ def test_format_battery_text_is_pinned_character_for_character():
             "BATTERY PASS: True",
         ]
     )
+
+
+# --- review of battery.py: each test below was seen to fail on the old code --
+
+
+@pytest.mark.parametrize(
+    "key", [7, None, ("gc", "length"), 2.5], ids=["int", "None", "tuple", "float"]
+)
+def test_format_battery_prints_names_that_are_not_strings(key):
+    # run_battery takes any Mapping key and evaluate_confound only ever puts the
+    # name in an f-string, so an int or tuple key ran the whole battery; then
+    # `{name:18s}` raised ValueError/TypeError ("Unknown format code 's'") and
+    # the one non-str key cost the printout of every confound in it.
+    row = "AUROC=0.7123 CI[0.6123,0.8123] recovery=0.68 npos=12 -> "
+    results = {
+        "gc": _hand_result("gc", ROBUST, balance=_hand_balance(0.05)),
+        key: _hand_result(key, DRIVEN, balance=_hand_balance(0.05)),
+    }
+    assert format_battery(results, 0.876543) == "\n".join(
+        [
+            "confound battery (anchor AUROC=0.8765)",
+            "",
+            # Positive control: the str row is byte-identical to the pinned one.
+            f"  gc                 {row}confound-robust",
+            f"  {key!s:18s} {row}confound-driven",
+            "",
+            "BATTERY PASS: False",
+        ]
+    )
+
+
+def test_a_battery_keyed_by_int_runs_and_prints_end_to_end():
+    df, probs = _frame(n_pos=40, n_neg=160)
+    results = run_battery(df, probs, {1: ["other"], "gc": ["other"]}, 0.9, bootstrap_n=100)
+    assert results[1].name == 1
+    lines = format_battery(results, 0.9).splitlines()
+    assert lines[2].startswith("  1                  AUROC=")
+    assert lines[3].startswith("  gc                 AUROC=")
+    # Same columns on the same data: everything after the name agrees.
+    assert lines[2].split("AUROC=")[1] == lines[3].split("AUROC=")[1]
+
+
+@pytest.mark.parametrize("dup", ["id", "label", "other"])
+def test_a_duplicated_column_label_the_evaluation_reads_is_refused_by_name(dup):
+    # pd.concat(axis=1) of two frames that both carry an "id" gives a frame
+    # with two columns labelled "id". df["id"] is then a DataFrame, and the old
+    # code leaked pandas' AttributeError ('DataFrame' object has no attribute
+    # 'unique'); a doubled label column leaked "cannot reindex on an axis with
+    # duplicate labels"; a doubled confound was matched on twice and refused
+    # only afterwards, as "1 column names for 2 confounds".
+    df, probs = _frame(n_pos=40, n_neg=160)
+    twice = pd.concat([df, df[[dup]]], axis=1)
+    with pytest.raises(ValueError) as e:
+        evaluate_confound(twice, probs, ["other"], 0.9, name="other", bootstrap_n=100)
+    assert str(e.value) == (
+        f"other: column(s) ['{dup}'] appear more than once in the frame. "
+        f"Each confound, id and label column must be one column: which of the "
+        f"copies is the real one cannot be guessed."
+    )
+    # Positive control, and the refusal is scoped to the columns read: a
+    # doubled column the evaluation does not read changes nothing.
+    clean = evaluate_confound(df, probs, ["other"], 0.9, name="other", bootstrap_n=100)
+    spare = pd.concat([df, df[["gc"]]], axis=1)
+    assert evaluate_confound(spare, probs, ["other"], 0.9, name="other", bootstrap_n=100) == clean
+
+
+def _evaluated_and_unused(df, columns):
+    """(a positive the match scores, a negative it leaves out), for _frame data."""
+    from confound_controls import match_negatives
+
+    pos, neg = df[df["label"] == 1], df[df["label"] == 0]
+    m = match_negatives(pos[columns].to_numpy(), neg["id"].tolist(), neg[columns].to_numpy())
+    assert m.complete
+    unused = sorted(set(neg["id"]) - set(m.matched_ids))
+    return pos["id"].iloc[0], unused[0]
+
+
+_MISSING_SCORES = [
+    float("nan"),
+    np.float32("nan"),
+    float("inf"),
+    -np.inf,
+    None,
+    pd.NA,
+    pd.NaT,
+    np.datetime64("NaT", "ns"),
+]
+
+
+@pytest.mark.parametrize(
+    "bad", _MISSING_SCORES, ids=["nan", "f32nan", "inf", "-inf", "None", "NA", "NaT", "dt64NaT"]
+)
+def test_a_missing_or_infinite_probability_is_refused_by_its_id(bad):
+    # A probability that is not there was handed to scikit-learn, which said
+    # "Input contains NaN." without saying which id (None read as NaN too),
+    # pd.NA and pd.NaT leaked a bare float() TypeError, and np.datetime64('NaT')
+    # among float scores was RANKED, giving a confident AUROC of 0.7675 for a
+    # set whose true AUROC is 0.795.
+    df, probs = _frame(n_pos=40, n_neg=160)
+    scored, unused = _evaluated_and_unused(df, ["other"])
+    with pytest.raises(ValueError) as e:
+        evaluate_confound(df, {**probs, scored: bad}, ["other"], 0.9, name="o", bootstrap_n=100)
+    shown = {scored: bad}
+    assert str(e.value) == (
+        f"o: 1 evaluated ids have a missing or infinite probability "
+        f"(e.g. {shown!r}). An AUROC cannot rank a value that is not there."
+    )
+    # Positive control, and the refusal is scoped to the scored ids: the same
+    # value on a negative the match left out changes nothing.
+    clean = evaluate_confound(df, probs, ["other"], 0.9, name="o", bootstrap_n=100)
+    assert (
+        evaluate_confound(df, {**probs, unused: bad}, ["other"], 0.9, name="o", bootstrap_n=100)
+        == clean
+    )
+
+
+def test_the_missing_probability_refusal_counts_all_and_names_three():
+    df, probs = _frame(n_pos=40, n_neg=160)
+    pos_ids = df.loc[df["label"] == 1, "id"].tolist()
+    broken = {**probs, **{i: float("nan") for i in pos_ids[:5]}}
+    with pytest.raises(ValueError) as e:
+        evaluate_confound(df, broken, ["other"], 0.9, name="o", bootstrap_n=100)
+    shown = {i: float("nan") for i in pos_ids[:3]}
+    assert str(e.value) == (
+        f"o: 5 evaluated ids have a missing or infinite probability "
+        f"(e.g. {shown!r}). An AUROC cannot rank a value that is not there."
+    )

@@ -46,6 +46,21 @@ class ConfoundResult:
     balance: BalanceReport | None = None
 
 
+def _missing_or_infinite(score) -> bool:
+    """None, NaN, pd.NA, NaT, or a float infinity: a score that ranks as nothing.
+
+    Only scalars are judged. Every value this is True for already failed (or,
+    for np.datetime64('NaT'), was silently ranked); anything else is left to
+    the AUROC exactly as before, so a Decimal, a bool or a one-element list
+    scores as it always did.
+    """
+    if np.ndim(score) != 0:
+        return False
+    if pd.isna(score):
+        return True
+    return isinstance(score, (float, np.floating)) and bool(np.isinf(score))
+
+
 def evaluate_confound(
     df: pd.DataFrame,
     prob_map: Mapping,
@@ -91,6 +106,19 @@ def evaluate_confound(
     if missing:
         raise ValueError(
             f"{name}: columns not in frame: {missing}. Present: {list(df.columns)[:12]}"
+        )
+    # A label held by two columns (pd.concat(axis=1) of two frames that both
+    # carry an "id") makes df[label] a DataFrame: pandas then raised its own
+    # AttributeError or reindex error, and a doubled confound was matched on
+    # twice. Only the columns read here count; a doubled column that is not
+    # read does not affect this evaluation.
+    labels = list(df.columns)
+    doubled = [c for c in dict.fromkeys(columns + [id_column, label_column]) if labels.count(c) > 1]
+    if doubled:
+        raise ValueError(
+            f"{name}: column(s) {doubled} appear more than once in the frame. "
+            f"Each confound, id and label column must be one column: which of the "
+            f"copies is the real one cannot be guessed."
         )
 
     # Positives are the rows labelled 1 and negatives the rows labelled 0, so a
@@ -167,8 +195,19 @@ def evaluate_confound(
             f"(e.g. {unknown[:3]}). Scoring them as anything would invent data."
         )
 
+    scores = [(g, prob_map[g]) for g in sub[id_column]]
+    # A score that is not there went to scikit-learn, which said "Input
+    # contains NaN." without naming the id; pd.NA and pd.NaT leaked float()'s
+    # TypeError; and np.datetime64('NaT') among float scores was ranked.
+    absent = [(g, s) for g, s in scores if _missing_or_infinite(s)]
+    if absent:
+        raise ValueError(
+            f"{name}: {len(absent)} evaluated ids have a missing or infinite probability "
+            f"(e.g. {dict(absent[:3])!r}). An AUROC cannot rank a value that is not there."
+        )
+
     y = sub[label_column].to_numpy()
-    p = np.array([prob_map[g] for g in sub[id_column]])
+    p = np.array([s for _, s in scores])
     ci = bootstrap_auroc(y, p, n=bootstrap_n, seed=seed)
 
     return ConfoundResult(
@@ -230,7 +269,9 @@ def format_battery(results: Mapping[str, ConfoundResult], anchor: float) -> str:
         if r.balance is not None and not r.balance.balanced():
             flag += f"  [IMBALANCED: max |SMD| = {r.balance.max_abs_smd_after:.3f}]"
         lines.append(
-            f"  {name:18s} AUROC={r.ci.point:.4f} "
+            # !s: a battery may be keyed by any hashable (run_battery takes an
+            # int or a tuple), and `{7:18s}` raised, losing every row.
+            f"  {name!s:18s} AUROC={r.ci.point:.4f} "
             f"CI[{r.ci.lo:.4f},{r.ci.hi:.4f}] "
             f"recovery={r.recovery:.2f} npos={r.n_positives} "
             f"-> {r.verdict}{flag}"
