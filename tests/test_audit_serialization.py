@@ -424,13 +424,9 @@ def _refused_by_name_or_every_row_kept(real, ko, groups):
         assert got.mean == float((np.asarray(real) - np.asarray(ko)).mean())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="grouped_delta_ci: a NaN group label (an empty numeric cell read from CSV) "
-    "leaks KeyError: nan, because nan != nan in the index_of lookup",
-)
 def test_grouped_delta_ci_with_a_missing_numeric_group_label():
+    # Was a strict xfail here (KeyError: nan); master's 1a6bf8f/70a09da fixed it by
+    # taking families from np.unique, which makes every NaN label one family.
     real, ko, _ = _grouped_inputs()
     codes = [i // 10 for i in range(60)]
     # Positive control: complete integer group codes work.
