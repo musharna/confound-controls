@@ -259,11 +259,6 @@ def test_imbalanced_flag_follows_the_max_smd_the_result_was_accepted_at():
     assert "[IMBALANCED" not in format_battery({"gc": res}, 0.9)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="format_battery formats each key with ':18s', so a non-str key that "
-    "run_battery accepts (an int) crashes with \"Unknown format code 's'\"",
-)
 def test_format_battery_prints_a_non_str_key_like_its_str():
     res = _result()
     # Positive control: the str key "1", pinned whole.

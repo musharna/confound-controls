@@ -579,9 +579,10 @@ def _relies_on_sklearn(where):
         pytest.param("bootstrap_auroc", marks=_relies_on_sklearn("bootstrap_auroc")),
         pytest.param("ablation_control", marks=_relies_on_sklearn("ablation_control")),
         pytest.param("paired_delta_auroc", marks=_relies_on_sklearn("paired_delta_auroc")),
-        pytest.param("evaluate_confound", marks=_relies_on_sklearn("evaluate_confound")),
         pytest.param("incremental_validity", marks=_relies_on_sklearn("incremental_validity")),
-        # These two check for NaN themselves, so the setting cannot reach them.
+        # These check for NaN themselves, so the setting cannot reach them.
+        # evaluate_confound joined them in #48 (its missing-probability refusal).
+        "evaluate_confound",
         "grouped_delta_ci",
         "match_negatives",
     ],

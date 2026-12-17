@@ -1717,12 +1717,8 @@ def test_evaluate_confound_does_not_split_a_str_column_name_into_characters():
         assert res.balance.columns == ["gc"], res.balance.columns
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a NaN probability in prob_map leaks scikit-learn's bare 'Input contains NaN.' from "
-    "evaluate_confound, which names neither prob_map nor the id, though a missing id is named",
-)
+# Fixed in #48: a NaN probability leaked scikit-learn's bare 'Input contains NaN.',
+# naming neither prob_map nor the id, though a missing id is named.
 def test_evaluate_confound_names_the_id_whose_probability_is_nan():
     _assert_frame_scores_robust()
     df, probs = _frame()

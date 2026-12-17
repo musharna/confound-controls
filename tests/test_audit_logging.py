@@ -366,11 +366,6 @@ def _hand_result(name) -> ConfoundResult:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="format_battery formats the confound name with ':18s', so a non-str spec key "
-    "(accepted by run_battery) crashes the report",
-)
 def test_format_battery_renders_a_battery_keyed_by_a_non_string_name():
     line = "AUROC=0.8000 CI[0.7000,0.9000] recovery=0.75 npos=5 -> confound-robust"
     # Positive control: a str key renders, character for character.

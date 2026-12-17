@@ -580,11 +580,6 @@ def test_the_balance_refusal_quotes_the_named_columns_own_smd_before_matching():
     assert f"(was {before:.3f})" in str(e.value), str(e.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="format_battery formats names with :18s, so a non-str spec key crashes after the run",
-)
 def test_format_battery_prints_a_battery_whose_spec_keys_are_not_strings():
     df, real, _ = _study()
     anchor = _anchor(df, real)
@@ -594,7 +589,8 @@ def test_format_battery_prints_a_battery_whose_spec_keys_are_not_strings():
     # run_battery accepts any Mapping key and scores it...
     results = run_battery(df, real, {7: ["gc"]}, anchor, bootstrap_n=BOOT)
     assert results[7].verdict == ROBUST
-    # ... and the report of it is lost to `Unknown format code 's' for int`.
+    # ... and the report of it prints like its str (it was lost to
+    # `Unknown format code 's' for int` until #48).
     assert format_battery(results, anchor) == text
 
 
