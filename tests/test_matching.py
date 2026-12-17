@@ -1,3 +1,6 @@
+import warnings
+from fractions import Fraction
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -376,3 +379,103 @@ def test_no_confound_columns_is_refused_by_name(method, n_pos, n_neg):
     pos, neg = np.arange(n_pos, dtype=float)[:, None], np.arange(n_neg, dtype=float)[:, None]
     result = match_negatives(pos + 0.1, list(range(n_neg)), neg, method="nearest")
     assert result.n_positives == n_pos and result.n_pool == n_neg
+
+
+@pytest.mark.parametrize("value", [0.1, 0.7, 123.456])
+def test_a_constant_confound_whose_mean_rounds_does_not_break_propensity_matching(value):
+    # Regression: twelve copies of 0.1 do not average to exactly 0.1, so the
+    # column's deviations were all one ulp rather than 0, its SD was not 0, and
+    # the propensity model kept it as a constant beside the intercept and
+    # refused the data as separated or collinear. "nearest" was unaffected: a
+    # column that is the same constant in every row adds 0 to every distance.
+    pos = np.array([[0.0], [1.0], [2.5], [1.5]])
+    neg = np.array([[0.2], [1.1], [2.0], [3.0], [-1.0], [0.9], [1.4], [0.6]])
+    ids = list("abcdefgh")
+    assert np.full(12, value).mean() != value  # the input this test exists for
+    for method in ("nearest", "propensity"):
+        want = match_negatives(pos, ids, neg, method=method)  # positive control
+        assert want.complete and want.selective
+        got = match_negatives(
+            np.insert(pos, 0, value, axis=1), ids, np.insert(neg, 0, value, axis=1), method=method
+        )
+        assert got == want, method
+
+
+# Values on a 2**-2 grid, so the standardisation is exact at any power-of-two
+# scale. In units of 2**1023 the first column's sum overflows (7.5 * 2**1023).
+# The second's running sum stays inside (-2, 2) * 2**1023, so its mean is
+# finite (-7/24 * 2**1023), but 1.75 * 2**1023 deviates from it by more than
+# the largest float.
+_SUM_OVERFLOWS = (
+    np.array([[1.5], [1.0], [0.5], [1.25]]),
+    np.array([[1.5], [0.25], [0.75], [-0.5], [0.5], [1.0], [-0.25], [0.0]]),
+)
+_DEVIATION_OVERFLOWS = (
+    np.array([[1.75], [-1.0]]),
+    np.array([[-1.0], [-1.0], [1.0], [-1.5]]),
+)
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+@pytest.mark.parametrize(
+    "groups", [_SUM_OVERFLOWS, _DEVIATION_OVERFLOWS], ids=["sum-overflows", "deviation-overflows"]
+)
+def test_a_confound_near_the_largest_float_is_still_standardised(groups, method):
+    # Regression: the mean and the deviations from it were computed in the
+    # confound's own units, where they overflow although every value is finite.
+    # "nearest" then handed nan to the KD-tree, which leaked scipy's "data must
+    # be finite"; "propensity" dropped the column as if constant and matched
+    # every positive at distance 0 on an intercept-only model.
+    pos, neg = groups
+    ids = list("abcdefgh"[: len(neg)])
+    scale = 2.0**1023
+    with np.errstate(over="ignore"):  # the input this test is about
+        stacked = np.r_[pos, neg] * scale
+        assert np.isinf(stacked.sum()) or np.isinf(stacked - stacked.mean()).any()
+    want = match_negatives(pos, ids, neg, method=method)  # positive control: unscaled
+    assert want.complete and want.selective and max(want.distances) > 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # an overflow on the way warns first
+        got = match_negatives(pos * scale, ids, neg * scale, method=method)
+    assert got == want
+
+
+@pytest.mark.parametrize(("n_pos", "n_neg"), [(1, 1), (2, 2), (2, 6)])
+def test_an_infinite_caliper_admits_every_pair_even_when_every_logit_is_equal(n_pos, n_neg):
+    # Regression: the propensity caliper is caliper * SD(logit). With every
+    # confound constant the model is intercept-only, every logit is the same,
+    # and SD(logit) is 0, so an infinite caliper became inf * 0 = nan: every
+    # comparison with nan is False, so no positive was matched and the caliper
+    # applied was reported as nan. An infinite caliper excludes nothing.
+    pos, neg = np.ones((n_pos, 1)), np.ones((n_neg, 1))
+    ids = list(range(n_neg))
+    want = match_negatives(pos, ids, neg, method="propensity")  # positive control: no caliper
+    assert want.complete and want.distances == [0.0] * n_pos
+    got = match_negatives(pos, ids, neg, method="propensity", caliper=float("inf"))
+    assert got == MatchResult(
+        want.matched_ids, [], n_pos, n_neg, want.matched_positions, want.distances, float("inf")
+    )
+    # A finite caliper is still a width of 0 on a logit with no spread, which
+    # pairs at distance 0 pass.
+    finite = match_negatives(pos, ids, neg, method="propensity", caliper=0.2)
+    assert finite == MatchResult(
+        want.matched_ids, [], n_pos, n_neg, want.matched_positions, want.distances, 0.0
+    )
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+def test_a_caliper_of_any_real_number_type_gives_the_float_caliper_match(method):
+    # A caliper is compared and multiplied, never cast, so any real number the
+    # arithmetic takes is a caliper. The infinite-caliper check above was first
+    # written with np.isinf, which refuses a Fraction, and "propensity" leaked
+    # numpy's TypeError for a caliper it had always accepted.
+    pos = [[0.0], [1.0], [2.5]]
+    neg = [[0.2], [1.1], [2.0], [3.0], [-1.0], [0.9]]
+    want = match_negatives(pos, list("abcdef"), neg, method=method, caliper=0.2)
+    assert want.unmatched_positions  # positive control: this caliper excludes someone
+    for caliper in (Fraction(1, 5), np.float32(0.2), np.array(0.2)):
+        got = match_negatives(pos, list("abcdef"), neg, method=method, caliper=caliper)
+        assert (got.matched_ids, got.unmatched_positions) == (
+            want.matched_ids,
+            want.unmatched_positions,
+        ), type(caliper)
