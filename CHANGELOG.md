@@ -374,6 +374,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   to control for"). **Behaviour change**: a generator of column names now
   evaluates exactly like the same names in a list, where it used to raise.
   A non-empty list or tuple gives the same result as before.
+- `propensity_logit`, and so `match_negatives(method="propensity")`,
+  `evaluate_confound` and `run_battery`, refused data holding a constant
+  confound column whose value does not average to itself in floating point
+  (twelve copies of `0.1`, say), with "the propensity model did not converge:
+  ... or are collinear". The column was judged constant by its computed SD,
+  which the mean's rounding made nonzero, so it was kept beside the
+  intercept. A column is now constant when its values are equal, and is
+  dropped as a constant of any other value already was. `method="nearest"`
+  gave the right match before and gives the same one now.
+- `match_negatives` and `propensity_logit` mishandled a confound whose values
+  are finite but whose column sum, or a deviation from its mean, is past the
+  largest float (values from about 1e307, e.g. 256 values near 2**1020):
+  `method="nearest"` leaked scipy's `ValueError: data must be finite`, and
+  `method="propensity"` dropped the column as if constant and matched every
+  positive at distance 0 on an intercept-only model, silently. Each column is
+  now standardised in units of a power of two near its largest value, where
+  neither overflows. Every other input gives the same match and the same
+  logits, bit for bit (4,000 seeded random inputs at scales from 1e-150 to
+  1e150).
+- Through `evaluate_confound` and `run_battery`, an object column holding
+  complex values (see the `match_negatives` entry on complex cells above) is
+  now refused at the match, with `pos_vecs is complex; casting it to float
+  would drop the imaginary part`, where it used to be refused later, at the
+  balance check (`unmatched: pos is complex; ...`). The exception type is
+  unchanged.
+- `match_negatives(method="propensity", caliper=float("inf"))` matched no
+  positive at all, and reported `caliper=nan`, when every propensity logit
+  was equal (every confound constant): the caliper is `caliper * SD(logit)`,
+  and `inf * 0` is `nan`, which no distance is within. Through
+  `evaluate_confound` this read as "no positive found a negative within
+  caliper inf". An infinite caliper now excludes nothing, as it already did
+  for `method="nearest"` and for logits with any spread.
+- `propensity_logit` given 2-D groups with different numbers of confound
+  columns leaked numpy's `np.vstack` error ("all the input array dimensions
+  except for the concatenation axis must match exactly"). It now raises the
+  `ValueError` `match_negatives` already raised for this input (`confound
+  count differs: positives have 2, negatives have 1`).
 
 ## [0.4.0] - 2026-09-18
 
