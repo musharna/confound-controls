@@ -86,11 +86,13 @@ def _rebuild_confound_result(d: dict) -> ConfoundResult:
     )
 
 
-# pandas < 3 parses floats with its fast "high" precision parser by default,
-# which can be one ulp off what to_csv wrote (CI, pandas 2.3.3:
-# 0.48704672339479405 read back as 0.487046723394794). "round_trip" is exact.
-# pandas 3 parses exactly by default and deprecates the option.
-_EXACT_FLOATS = {"float_precision": "round_trip"} if int(pd.__version__.split(".")[0]) < 3 else {}
+# Before pandas 3.1 read_csv parses floats with its fast "high" precision parser
+# by default, which can be one ulp off what to_csv wrote (CI, pandas 2.3.3 and
+# 3.0.5 from uv.lock: 0.48704672339479405 read back as 0.487046723394794);
+# "round_trip" is exact there. pandas 3.1 parses exactly by default and
+# deprecates the option (Pandas4Warning). Measured on 2.3.3, 3.0.5 and 3.1.2.
+_PANDAS_MINOR = tuple(int(p) for p in pd.__version__.split(".")[:2])
+_EXACT_FLOATS = {"float_precision": "round_trip"} if _PANDAS_MINOR < (3, 1) else {}
 
 
 def _csv_round_trip(df: pd.DataFrame, **read_kw) -> pd.DataFrame:
