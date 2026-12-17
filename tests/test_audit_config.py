@@ -602,13 +602,11 @@ def test_verdict_default_threshold_is_inclusive_and_width_check_comes_first():
     assert verdict(AurocCI(0.5, 0.4, 0.6), 0.9) == DRIVEN
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="verdict does not validate recovery_threshold: at -1 or below an interval "
-    "entirely below chance (0.05-0.15) is reported confound-robust",
-)
 @pytest.mark.parametrize("threshold", [-1.0, -2.0, float("-inf")])
 def test_an_inverted_interval_is_never_robust_whatever_the_threshold(threshold):
+    # Seen to fail before #51: at a threshold of -1 or below, recovery -1.0
+    # passed and excludes_chance (either side) let 0.05-0.15 read robust.
+    # ROBUST now needs the interval to clear chance from above.
     inverted = AurocCI(0.1, 0.05, 0.15)
     assert verdict(inverted, 0.9) == INVERTED
     assert recovery(0.1, 0.9) == pytest.approx(-1.0, rel=1e-12)

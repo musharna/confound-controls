@@ -5,8 +5,9 @@ Every example, quoted number, quoted message, default and verdict vocabulary
 the docs show is executed or recomputed here, and compared with the doc's own
 text where the doc states a value, so the prose cannot move without a red test.
 
-Two places where the docs and the code disagree are kept as strict xfails at
-the bottom of this file; each names the file and line of the code at fault.
+Where the docs and the code disagree, the test sits at the bottom of this
+file: a strict xfail naming the file and line of the code at fault while the
+bug is open, an ordinary regression test once it is fixed.
 """
 
 from __future__ import annotations
@@ -791,28 +792,24 @@ def test_changelog_grouped_delta_refuses_a_purely_imaginary_effect():
 
 
 # ---------------------------------------------------------------------------
-# Docs-vs-code bugs, kept as strict xfails
+# Docs-vs-code bugs: strict xfails while open, regression tests once fixed
 # ---------------------------------------------------------------------------
 
 
 class DocsDrift(AssertionError):
-    """The one failure each xfail below expects. A broken positive control
-    raises a plain AssertionError, which `raises=DocsDrift` does not accept, so
-    it fails the run instead of passing as the expected failure."""
+    """The one failure each test below raises on drift, and each xfail
+    expects. A broken positive control raises a plain AssertionError, which
+    `raises=DocsDrift` does not accept, so it fails the run instead of passing
+    as the expected failure."""
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DocsDrift,
-    reason="verdict() calls an interval entirely below chance confound-robust when "
-    "the point estimate lies above it; README defines that interval as inverted",
-)
 def test_an_interval_entirely_below_chance_is_never_called_robust():
     # README's table: confound-robust needs "the interval clears chance";
     # inverted is "the interval clears chance from BELOW". CHANGELOG: a point
     # outside its interval is still accepted, "which a percentile bootstrap can
-    # produce". metrics.py:157 tests recovery(ci.point) and excludes_chance
-    # (either side) before it looks at which side.
+    # produce". Until #51, verdict() tested recovery(ci.point) and
+    # excludes_chance (either side) before it looked at which side; this was a
+    # strict xfail here until then.
     table = _verdict_table()
     assert "clears chance from BELOW" in table["inverted"]
     assert "a point estimate outside its interval" in _flat(CHANGELOG)
