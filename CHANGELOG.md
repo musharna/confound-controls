@@ -72,6 +72,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   variance ratio of inf. Both are now nan: a group with NaN in it has no mean
   or variance to compare. (`evaluate_confound` was not affected:
   `match_negatives` refuses NaN first.)
+- `verdict` (and so `evaluate_confound`, `run_battery` and
+  `battery_passes`) called an interval lying wholly BELOW chance
+  `confound-robust` whenever its point estimate recovered enough of the
+  anchor's signal. The robust branch asked whether the interval excluded
+  chance, which is true on either side of 0.5, and a percentile bootstrap can
+  leave the point outside its own interval: `bootstrap_auroc([0, 0, 1, 0, 0,
+  0], [4, 0, 3, 5, 2, 1], n=2, seed=2)` is `AurocCI(0.6, 0.2075, 0.4925)`, and
+  against an anchor of 0.6 it read as robust and passed the battery. A robust
+  result now needs `lo > 0.5`; this interval is `inverted`, as the README's
+  verdict table says. **Behaviour change** only for intervals with `hi < 0.5`
+  (previously robust when the point's recovery met the threshold); every
+  other verdict is unchanged.
+- `verdict` checked its `anchor` only after the `max_ci_width` cap, so an
+  anchor that `recovery` refuses (NaN, infinite, outside [0, 1], or at or
+  below 0.5) came back `inconclusive` for an interval wider than the cap and
+  raised for a narrower one. It is now checked first, and raises whatever
+  the interval.
+  **Behaviour change** only for such anchors with a cap set, which
+  `evaluate_confound` already refused (it computes `recovery` first).
+- `bootstrap_auroc` given a scalar `y` or `p` leaked a bare `IndexError:
+  tuple index out of range`. It now raises `TypeError: y must be a sequence
+  with one entry per sample, got a scalar 1` (or `p ...`).
+- `bootstrap_auroc`'s "only k of n bootstrap resamples contained both
+  classes" refusal counted `y == 1` as positives and `y == 0` as negatives.
+  scikit-learn scores the larger of the two labels as positive, so on
+  `{-1, 1}` labels the message said `n_neg=0`, and on `{1, 2}` it reported
+  the negatives as positives. It now counts the two labels scikit-learn
+  scored. The message text is otherwise unchanged.
 - `incremental_validity` refused a feature with more than one column as
   `train rows differ: confounds=50, feature=100`, a row count the caller's
   array does not have: it was flattened before the row check. It is now
