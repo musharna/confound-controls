@@ -371,7 +371,7 @@ def test_a_pickled_auroc_interval_from_before_the_invariant_is_refused_on_load()
     strict=True,
     raises=pytest.fail.Exception,
     reason=(
-        "GroupedDelta's finite/lo<=hi invariant (sequence.py:304) runs only in __init__; "
+        "GroupedDelta's finite/lo<=hi invariant (sequence.py:327) runs only in __init__; "
         "pickle.loads restores a swapped interval that confirm_knockout() confirms"
     ),
 )
@@ -395,7 +395,7 @@ def test_a_result_with_only_continuous_confounds_equals_its_round_trip_and_its_r
     raises=AssertionError,
     reason=(
         "balance_report stores float('nan') as the variance ratio of a 0/1 confound "
-        "(balance.py:220), so a ConfoundResult != its own pickle round trip or a rerun"
+        "(balance.py:247), so a ConfoundResult != its own pickle round trip or a rerun"
     ),
 )
 def test_a_result_with_a_binary_confound_equals_its_own_pickle_round_trip(small):
