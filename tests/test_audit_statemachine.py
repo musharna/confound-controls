@@ -142,22 +142,15 @@ def test_verdict_agrees_with_excludes_chance_in_every_state():
     assert seen == {ROBUST, PARTIAL, DRIVEN, INVERTED}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "verdict returns confound-robust for an AurocCI lying entirely below chance "
-        "when its point sits above the interval (ROBUST checks two-sided excludes_chance)"
-    ),
-)
 def test_an_interval_entirely_below_chance_is_never_robust():
     # Positive control: the same point and anchor with the interval above
     # chance is ROBUST.
     assert verdict(AurocCI(0.75, 0.625, 0.875), _ANCHOR) == ROBUST
     # AurocCI only enforces finite values and lo <= hi, so this is accepted:
-    # the point is above chance, the whole interval below it. The ROBUST rule
-    # asks `recovery(point) >= threshold and ci.excludes_chance`, and
-    # excludes_chance is two-sided, so an interval that clears chance from
-    # BELOW is called confound-robust -- the opposite of INVERTED. The docstring
+    # the point is above chance, the whole interval below it. Until #51 the
+    # ROBUST rule asked `recovery(point) >= threshold and ci.excludes_chance`,
+    # and excludes_chance is two-sided, so an interval that clears chance from
+    # BELOW was called confound-robust -- the opposite of INVERTED. The docstring
     # defines ROBUST as "enough signal survived AND the interval clears
     # chance", i.e. from above. Either fix is accepted here: refuse a point
     # outside [lo, hi] at construction, or never return ROBUST for hi < 0.5.

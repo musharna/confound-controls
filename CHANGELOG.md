@@ -72,6 +72,49 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   variance ratio of inf. Both are now nan: a group with NaN in it has no mean
   or variance to compare. (`evaluate_confound` was not affected:
   `match_negatives` refuses NaN first.)
+- `verdict` (and so `evaluate_confound`, `run_battery` and
+  `battery_passes`) called an interval lying wholly BELOW chance
+  `confound-robust` whenever its point estimate recovered enough of the
+  anchor's signal. The robust branch asked whether the interval excluded
+  chance, which is true on either side of 0.5, and a percentile bootstrap can
+  leave the point outside its own interval: `bootstrap_auroc([0, 0, 1, 0, 0,
+  0], [4, 0, 3, 5, 2, 1], n=2, seed=2)` is `AurocCI(0.6, 0.2075, 0.4925)`, and
+  against an anchor of 0.6 it read as robust and passed the battery. A robust
+  result now needs `lo > 0.5`; this interval is `inverted`, as the README's
+  verdict table says. **Behaviour change** only for intervals with `hi < 0.5`
+  (previously robust when the point's recovery met the threshold); every
+  other verdict is unchanged.
+- `verdict` checked its `anchor` only after the `max_ci_width` cap, so an
+  anchor that `recovery` refuses (NaN, infinite, outside [0, 1], or at or
+  below 0.5) came back `inconclusive` for an interval wider than the cap and
+  raised for a narrower one. It is now checked first, and raises whatever
+  the interval.
+  **Behaviour change** only for such anchors with a cap set, which
+  `evaluate_confound` already refused (it computes `recovery` first).
+- `bootstrap_auroc` given a scalar `y` or `p` leaked a bare `IndexError:
+  tuple index out of range`. It now raises `TypeError: y must be a sequence
+  with one entry per sample, got a scalar 1` (or `p ...`).
+- `bootstrap_auroc`'s "only k of n bootstrap resamples contained both
+  classes" refusal counted `y == 1` as positives and `y == 0` as negatives.
+  scikit-learn scores the larger of the two labels as positive, so on
+  `{-1, 1}` labels the message said `n_neg=0`, and on `{1, 2}` it reported
+  the negatives as positives. It now counts the two labels scikit-learn
+  scored. The message text is otherwise unchanged.
+- `incremental_validity` refused a feature with more than one column as
+  `train rows differ: confounds=50, feature=100`, a row count the caller's
+  array does not have: it was flattened before the row check. It is now
+  refused by its shape (`feature_train must hold one value per row (a 1-D
+  array, a single column or a single row); got shape (50, 2)`). A 1-D
+  feature, a single column and a single row are accepted as before.
+- `paired_delta_auroc` (and so `incremental_validity`) counted `y == 1` and
+  `y == 0` in its "too few replicates" refusal, so labels spelled `-1/1`,
+  `1/2` or as strings were reported with a class count of 0 -- a refusal
+  that blamed an absent class on data holding both. It now counts the two
+  classes `roc_auc_score` scores (the larger label is the positive one);
+  `0/1` and boolean labels read as before. A `y` with three or more classes
+  is refused as `AUROC needs a binary y; got 3 classes: [0, 1, 2]` instead of
+  with scikit-learn's `multi_class must be in ('ovo', 'ovr')`, which names an
+  argument this function does not take; it was a `ValueError` before too.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
@@ -374,6 +417,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   to control for"). **Behaviour change**: a generator of column names now
   evaluates exactly like the same names in a list, where it used to raise.
   A non-empty list or tuple gives the same result as before.
+- `propensity_logit`, and so `match_negatives(method="propensity")`,
+  `evaluate_confound` and `run_battery`, refused data holding a constant
+  confound column whose value does not average to itself in floating point
+  (twelve copies of `0.1`, say), with "the propensity model did not converge:
+  ... or are collinear". The column was judged constant by its computed SD,
+  which the mean's rounding made nonzero, so it was kept beside the
+  intercept. A column is now constant when its values are equal, and is
+  dropped as a constant of any other value already was. `method="nearest"`
+  gave the right match before and gives the same one now.
+- `match_negatives` and `propensity_logit` mishandled a confound whose values
+  are finite but whose column sum, or a deviation from its mean, is past the
+  largest float (values from about 1e307, e.g. 256 values near 2**1020):
+  `method="nearest"` leaked scipy's `ValueError: data must be finite`, and
+  `method="propensity"` dropped the column as if constant and matched every
+  positive at distance 0 on an intercept-only model, silently. Each column is
+  now standardised in units of a power of two near its largest value, where
+  neither overflows. Every other input gives the same match and the same
+  logits, bit for bit (4,000 seeded random inputs at scales from 1e-150 to
+  1e150).
+- Through `evaluate_confound` and `run_battery`, an object column holding
+  complex values (see the `match_negatives` entry on complex cells above) is
+  now refused at the match, with `pos_vecs is complex; casting it to float
+  would drop the imaginary part`, where it used to be refused later, at the
+  balance check (`unmatched: pos is complex; ...`). The exception type is
+  unchanged.
+- `match_negatives(method="propensity", caliper=float("inf"))` matched no
+  positive at all, and reported `caliper=nan`, when every propensity logit
+  was equal (every confound constant): the caliper is `caliper * SD(logit)`,
+  and `inf * 0` is `nan`, which no distance is within. Through
+  `evaluate_confound` this read as "no positive found a negative within
+  caliper inf". An infinite caliper now excludes nothing, as it already did
+  for `method="nearest"` and for logits with any spread.
+- `propensity_logit` given 2-D groups with different numbers of confound
+  columns leaked numpy's `np.vstack` error ("all the input array dimensions
+  except for the concatenation axis must match exactly"). It now raises the
+  `ValueError` `match_negatives` already raised for this input (`confound
+  count differs: positives have 2, negatives have 1`).
 
 ## [0.4.0] - 2026-09-18
 

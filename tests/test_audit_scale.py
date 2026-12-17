@@ -238,12 +238,6 @@ def test_many_rows_match_as_their_power_of_two_scaled_copy(method):
 
 
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="_spread's x.mean(0) sums the raw column, which overflows to inf once "
-    "n * |x| passes the float range though every value is finite (matching.py:141)",
-)
 def test_many_rows_of_large_confounds_match_as_their_scaled_down_copy(method):
     # Positive control: 48 rows scaled by 2**1014 sum to ~2**1020 and match
     # exactly as the unscaled rows do.
@@ -253,11 +247,11 @@ def test_many_rows_of_large_confounds_match_as_their_scaled_down_copy(method):
         few_pos, few_neg, method
     )
     # The same values, 3072 rows: every one is finite and < 2**1015, but the
-    # column sum passes 2**1024. "nearest" then leaks scipy's "data must be
-    # finite, check for nan or inf values" from the KD-tree (matching.py:315);
-    # "propensity" reports that the confounds "separate positives from
-    # negatives (almost) perfectly" (matching.py:220), which is false: the
-    # groups are the same uniform draw.
+    # column sum passes 2**1024. Before #49, _spread's x.mean(0) summed the raw
+    # column: "nearest" then leaked scipy's "data must be finite, check for nan
+    # or inf values" from the KD-tree; "propensity" reported that the confounds
+    # "separate positives from negatives (almost) perfectly", which is false:
+    # the groups are the same uniform draw.
     pos, neg = _uniform_groups(1024)
     expected = _match(pos, neg, method)
     assert (expected.complete, expected.n_matched) == (True, 1024)

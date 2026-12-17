@@ -266,11 +266,6 @@ def test_dinucleotide_shuffle_refuses_a_negative_attempt_count():
         pytest.param(
             lambda p: bootstrap_auroc(Y, p, n=50).point,
             "p",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=IndexError,
-                reason="bootstrap_auroc: a scalar p leaks 'IndexError: tuple index out of range'",
-            ),
             id="bootstrap_auroc",
         ),
         pytest.param(
@@ -296,10 +291,10 @@ def test_dinucleotide_shuffle_refuses_a_negative_attempt_count():
     ],
 )
 def test_a_scalar_score_is_refused_by_name(call, named):
-    # metrics.py:70 reads y.shape[0] and p.shape[0], so a 0-d p raises
-    # IndexError. ablation.py:133 and incremental.py:74 call len(), which
-    # raises Python's own TypeError naming neither the argument nor the
-    # function. A scalar is what `.mean()` or a single model output gives.
+    # bootstrap_auroc read p.shape[0], so a 0-d p raised IndexError, until it
+    # refused a scalar by name (#51). ablation.py:133 and incremental.py:74
+    # call len(), which raises Python's own TypeError naming neither the
+    # argument nor the function. A scalar is what `.mean()` or a single model output gives.
     # Positive control: the vector of scores gives the exact AUROC.
     assert call(P) == 0.55
     with pytest.raises((ValueError, TypeError)) as exc:

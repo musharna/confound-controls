@@ -164,30 +164,24 @@ def test_propensity_logit_is_bit_identical_in_power_of_two_units_while_the_sum_f
     assert len(set(pos_logit.tolist())) == 4
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="matching._spread: x.mean(0) overflows for finite confounds near 2**1023; propensity_logit silently drops the column",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_propensity_logit_does_not_drop_a_finite_confound_whose_sum_overflows():
     pos_logit, neg_logit = propensity_logit(_PPOS, _PNEG)  # positive control
     assert len(set(pos_logit.tolist())) == 4
     pos, neg = _scaled(_PPOS, 1021), _scaled(_PNEG, 1021)
     assert np.isfinite(pos).all() and np.isfinite(neg).all()  # largest is 2**1023
-    # Today: every logit is log(4/8) = -0.693, an intercept-only model, and
-    # match_negatives(method="propensity") then pairs at distance 0.0.
+    # Before #49 (matching._spread summed raw units): every logit was
+    # log(4/8) = -0.693, an intercept-only model, and
+    # match_negatives(method="propensity") then paired at distance 0.0.
     got_pos, got_neg = propensity_logit(pos, neg)
     assert np.array_equal(got_pos, pos_logit) and np.array_equal(got_neg, neg_logit)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="matching._spread: mean overflows for finite confounds near 2**1023; nearest leaks scipy's 'data must be finite'",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_nearest_match_of_finite_confounds_whose_sum_overflows():
+    # Before #49, matching._spread's mean overflowed here and "nearest" leaked
+    # scipy's "data must be finite"; _standardise now sums in units of a power
+    # of two at or below each column's largest magnitude.
     pos, neg = np.array([[1.0], [2.0]]), np.array([[1.1], [5.0], [2.1], [9.0]])
     unit = match_negatives(pos, list("abcd"), neg)
     assert unit.matched_ids == ["a", "c"]  # positive control
