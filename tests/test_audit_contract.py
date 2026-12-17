@@ -699,7 +699,10 @@ def test_every_keyword_the_readme_tells_a_battery_user_to_pass_is_accepted():
         cc.run_battery(df, probs, {"gc": ["gc"]}, 0.8, max_ci_width=0.2)
 
 
-# --- defects found by this audit (strict xfails) ------------------------------
+# --- defects found by this audit ---------------------------------------------
+#
+# Open defects are strict xfails. Defects master has since fixed keep their
+# test, without the mark, as a regression test that pins the fix's refusal.
 
 
 def _grouped_fixture():
@@ -712,17 +715,28 @@ def _grouped_fixture():
 _FAMILIES = ["f0", "f0", "f1", "f1", "f2", "f2", "f3", "f3", "f4", "f4"]
 
 
-@pytest.mark.xfail(
+_MISSING_LABEL_IN_STR_IDS = pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="grouped_delta_ci leaks KeyError/TypeError on a missing (NaN/None) group label",
+    reason="grouped_delta_ci leaks np.unique's sort TypeError on NaN/None among str group ids",
 )
+
+
 @pytest.mark.parametrize(
     "groups",
     [
+        # Fixed on master: a float NaN label is now one group, as a real label is.
         pytest.param(np.r_[np.repeat(np.arange(5.0), 2), np.nan, np.nan], id="float-nan"),
-        pytest.param(pd.Series([*_FAMILIES, np.nan, np.nan]).to_numpy(), id="pandas-object-nan"),
-        pytest.param(np.array([*_FAMILIES, None, None], dtype=object), id="object-none"),
+        pytest.param(
+            pd.Series([*_FAMILIES, np.nan, np.nan]).to_numpy(),
+            id="pandas-object-nan",
+            marks=_MISSING_LABEL_IN_STR_IDS,
+        ),
+        pytest.param(
+            np.array([*_FAMILIES, None, None], dtype=object),
+            id="object-none",
+            marks=_MISSING_LABEL_IN_STR_IDS,
+        ),
     ],
 )
 def test_grouped_delta_ci_answers_for_a_missing_group_label(groups):
@@ -738,18 +752,15 @@ def test_grouped_delta_ci_answers_for_a_missing_group_label(groups):
     assert kind == "refused" or (kind == "ok" and value == expected), (kind, repr(value))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="dinucleotide_shuffle accepts a negative attempts and reports attempts=-1",
-)
 def test_dinucleotide_shuffle_refuses_a_negative_number_of_attempts():
+    # Fixed on master (sequence.py:143): it returned ShuffleResult(seq, False, -1).
     seq = "ACGGTCATTGCAAGCTTAGC"
     # Positive control: the default makes one attempt and shuffles.
     assert cc.dinucleotide_shuffle(seq, 0) == cc.ShuffleResult("ACATGGCGTTAGCTTCAAGC", True, 1)
-    # A count that cannot be a count: n < 1 is refused by every bootstrap here.
+    # A count that cannot be a count is refused by the package, by name.
     kind, value = _outcome(cc.dinucleotide_shuffle, seq, 0, attempts=-1)
     assert kind == "refused", (kind, value)
+    assert str(value) == "attempts must be 0 or more, got -1"
 
 
 @pytest.mark.xfail(
@@ -779,19 +790,26 @@ def test_a_permutation_of_small_values_is_not_called_identical():
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="AurocCI accepts values outside [0, 1]; with max_ci_width a percent CI reads inconclusive",
+    reason="AurocCI accepts values outside [0, 1]; excludes_chance is True for a percent CI",
 )
 def test_an_auroc_interval_outside_0_1_is_refused():
     # Positive controls: a proper interval, including both ends of the range.
     assert cc.verdict(cc.AurocCI(0.70, 0.65, 0.75), 0.72) == cc.ROBUST
     assert cc.AurocCI(1.0, 0.0, 1.0) == cc.AurocCI(1.0, 0.0, 1.0)
-    # Since #45, recovery() refuses a percent AUROC, so the uncapped verdict is
-    # refused -- but by recovery's argument name, after the interval was built.
-    with pytest.raises(ValueError, match=r"^auroc must be an AUROC, a finite number in \[0, 1\]"):
-        cc.verdict(cc.AurocCI(70.0, 65.0, 75.0), 0.72)
-    # The width cap is checked before recovery, so the same kind of interval
-    # with max_ci_width still gets a verdict: what the caller sees.
-    assert cc.verdict(cc.AurocCI(70.0, 10.0, 90.0), 0.72, max_ci_width=0.5) == cc.INCONCLUSIVE
+    # Fixed on master: verdict() now runs recovery() before the width cap, so a
+    # percent interval is refused with or without max_ci_width (it returned
+    # confound-robust, then inconclusive with a cap).
+    for cap in (None, 0.5):
+        with pytest.raises(ValueError) as exc:
+            cc.verdict(cc.AurocCI(70.0, 10.0, 90.0), 0.72, max_ci_width=cap)
+        assert str(exc.value) == (
+            "auroc must be an AUROC, a finite number in [0, 1]; got 70.0. Recovery is a "
+            "ratio of distances from chance, so NaN, an infinity or a percentage would "
+            "rescale every verdict silently."
+        )
+    # Still open: the interval itself is built, and its own property answers
+    # for it -- a percent interval "clears chance". What the caller sees:
+    assert cc.AurocCI(70.0, 65.0, 75.0).excludes_chance is True
     # The interval type is where the [0, 1] invariant belongs (as lo <= hi does).
     kind, value = _outcome(cc.AurocCI, 70.0, 65.0, 75.0)
     assert kind == "refused", (kind, value)
@@ -871,11 +889,6 @@ def test_match_negatives_refuses_a_non_numeric_caliper_by_name():
     assert kind == "refused" and "caliper" in str(value), (kind, value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity flattens an (n, 2) feature and reports it as 2n rows",
-)
 def test_incremental_validity_does_not_misreport_a_two_column_feature_as_twice_the_rows():
     rng = np.random.RandomState(3)
     x = rng.normal(size=(40, 1))
@@ -890,6 +903,14 @@ def test_incremental_validity_does_not_misreport_a_two_column_feature_as_twice_t
     two = np.c_[f_tr, f_tr], np.c_[f_te, f_te]
     kind, value = _outcome(cc.incremental_validity, x_tr, x_te, two[0], two[1], y_tr, y_te, n=50)
     assert kind == "ok" or "feature=40" not in str(value), (kind, str(value))
+    # Fixed on master (incremental.py:192-198): refused by its shape, by name.
+    assert (kind, str(value)) == (
+        "refused",
+        (
+            "feature_train must hold one value per row (a 1-D array, a single column "
+            "or a single row); got shape (20, 2)"
+        ),
+    )
 
 
 def test_the_xfail_controls_are_seeded_and_stable():
