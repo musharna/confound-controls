@@ -571,11 +571,6 @@ def test_run_battery_forwards_every_kwarg_to_every_confound():
         run_battery(df, probs, {"a": ["gc"]}, 0.75, max_sdm=None)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="run_battery accepts a non-str spec key (0), then format_battery crashes "
-    "with \"Unknown format code 's' for object of type 'int'\"",
-)
 def test_format_battery_prints_a_non_string_confound_name():
     df = _frame(BALANCED)
     probs = _perfect_probs(df)
