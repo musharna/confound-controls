@@ -14,6 +14,14 @@ fail-loud audit (#45): complex cells in object arrays (match_negatives,
 incremental_validity, grouped_delta_ci), a NaN `recovery_threshold`, a NaN
 `max_ci_width`, and an AUROC or anchor outside [0, 1] in `recovery`. Their
 tests are plain regression tests now, each seen to fail on the code before #45.
+
+The integration waves of 2026-12-16/17 (#46-#87) fixed nine more: SMDs and
+`balance_report` at 2**+-600, a match near the float maximum, a 2-D feature in
+`incremental_validity`, a three-class y in `paired_delta_auroc` (not yet in
+`bootstrap_auroc` or `ablation_control`), -1/+1 labels in the resample refusal,
+a scalar y, a NaN group label (not yet `None`), a negative `attempts` and a NaN
+seed. Their markers are off and each fixed path is pinned to its exact answer;
+each was seen to fail on this branch's code before that merge.
 """
 
 from __future__ import annotations
@@ -240,11 +248,6 @@ def _maybe_refused():
 # --- oversized and undersized values ------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="balance._variance squares raw deviations: SMD is 0 for a confound on 2**600 "
-    "and inf on 2**-600, so a confounded match reads balanced",
-)
 @pytest.mark.parametrize("k", [600, -600])
 def test_an_smd_does_not_depend_on_the_units_of_the_confound(k):
     pos = np.array([[1.0], [2.0], [3.0]])
@@ -255,11 +258,6 @@ def test_an_smd_does_not_depend_on_the_units_of_the_confound(k):
     assert got == pytest.approx([-4.0], rel=1e-12)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="balance_report standardises by raw-square variances: a confound on 2**600 has "
-    "SMD -0.0 before and after matching and the report calls the match balanced",
-)
 def test_a_confounded_match_is_not_called_balanced_in_large_units():
     pos = np.arange(10.0)[:, None]
     neg = np.arange(10.0, 30.0)[:, None]
@@ -273,14 +271,8 @@ def test_a_confounded_match_is_not_called_balanced_in_large_units():
     assert big.balanced() is False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="matching._spread takes x.mean(0), whose sum overflows near the float max: "
-    "'nearest' leaks scipy's KD-tree ValueError, 'propensity' matches on an "
-    "intercept-only model at distance 0",
-)
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
-def test_a_match_near_the_float_maximum_is_the_same_match_or_a_refusal(method):
+def test_a_match_near_the_float_maximum_is_the_same_match(method):
     pos = np.array([[1.0], [1.6], [2.2], [1.3]])
     neg = np.array([[1.4], [0.7], [1.9], [-1.0], [0.1], [0.3]])
     ids = list("abcdef")
@@ -289,11 +281,9 @@ def test_a_match_near_the_float_maximum_is_the_same_match_or_a_refusal(method):
     assert cc.match_negatives(np.ldexp(pos, 1020), ids, np.ldexp(neg, 1020), method=method) == (
         expected
     )
-    with _quiet(), _maybe_refused() as outcome:
-        outcome.value = cc.match_negatives(
-            np.ldexp(pos, 1022), ids, np.ldexp(neg, 1022), method=method
-        )
-    assert outcome.refused or outcome.value == expected
+    with _quiet():
+        got = cc.match_negatives(np.ldexp(pos, 1022), ids, np.ldexp(neg, 1022), method=method)
+    assert got == expected
 
 
 @pytest.mark.xfail(
@@ -406,19 +396,18 @@ def test_grouped_delta_ci_refuses_complex_values_in_an_object_array():
     assert str(in_object.value) == str(refused.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="incremental_validity reshapes a 2-D feature with reshape(-1, 1), so a "
-    "(n/2, 2) feature passes the row check and is fitted against the wrong rows",
-)
 def test_incremental_validity_refuses_a_two_column_feature():
     x, x_test, feature, y = _incremental_data()
     expected = cc.incremental_validity(x, x_test, feature, feature, y, y, n=50)
     column = feature.reshape(-1, 1)
     assert cc.incremental_validity(x, x_test, column, column, y, y, n=50) == expected
     folded = feature.reshape(20, 2)
-    with pytest.raises(ValueError, match="feature"):
+    with pytest.raises(ValueError) as refused:
         cc.incremental_validity(x, x_test, folded, folded, y, y, n=50)
+    assert str(refused.value) == (
+        "feature_train must hold one value per row (a 1-D array, a single column or a "
+        "single row); got shape (20, 2)"
+    )
 
 
 @pytest.mark.xfail(
@@ -446,17 +435,13 @@ def test_a_single_column_name_passed_as_a_str_is_not_split_into_characters():
     assert outcome.refused or outcome.value == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bootstrap_auroc reads y.shape[0] before checking y is an array, so a scalar "
-    "leaks IndexError: tuple index out of range",
-)
 def test_bootstrap_auroc_refuses_scalar_input_by_name():
     with pytest.raises(ValueError) as refused:  # positive control: its own refusal
         cc.bootstrap_auroc([0], [0.5])
     assert str(refused.value) == "AUROC needs both classes present in y"
-    with pytest.raises(ValueError) as refused:
+    with pytest.raises(TypeError) as refused:
         cc.bootstrap_auroc(1, 0.5)
+    assert str(refused.value) == "y must be a sequence with one entry per sample, got a scalar 1"
     assert _raised_by_package(refused)
 
 
@@ -464,35 +449,44 @@ _THREE_CLASSES = np.array([0, 1, 2] * 10)
 _SCORES = np.linspace(0.0, 1.0, 30)
 
 
-@pytest.mark.xfail(
+_THREE_CLASS_LEAK = pytest.mark.xfail(
     strict=True,
     reason="a y with three classes passes 'both classes present' and leaks scikit-learn's "
-    "ValueError \"multi_class must be in ('ovo', 'ovr')\"",
+    "ValueError \"multi_class must be in ('ovo', 'ovr')\"; paired_delta_auroc refuses it "
+    "since #50/#51, this sibling does not",
 )
+
+
 @pytest.mark.parametrize(
     "call",
     [
-        lambda y: cc.bootstrap_auroc(y, _SCORES, n=20),
-        lambda y: cc.ablation_control(y, _SCORES, _SCORES[::-1], n=20),
-        lambda y: cc.paired_delta_auroc(y, _SCORES, _SCORES[::-1], n=20),
+        pytest.param(
+            lambda y: cc.bootstrap_auroc(y, _SCORES, n=20),
+            id="bootstrap_auroc",
+            marks=_THREE_CLASS_LEAK,
+        ),
+        pytest.param(
+            lambda y: cc.ablation_control(y, _SCORES, _SCORES[::-1], n=20),
+            id="ablation_control",
+            marks=_THREE_CLASS_LEAK,
+        ),
+        pytest.param(
+            lambda y: cc.paired_delta_auroc(y, _SCORES, _SCORES[::-1], n=20),
+            id="paired_delta_auroc",
+        ),
     ],
-    ids=["bootstrap_auroc", "ablation_control", "paired_delta_auroc"],
 )
 def test_a_label_vector_with_three_classes_is_refused_by_the_package(call):
     call(_THREE_CLASSES % 2)  # positive control: two classes are scored
     with pytest.raises(ValueError) as refused:
         call(_THREE_CLASSES)
     assert _raised_by_package(refused)
+    assert str(refused.value) == "AUROC needs a binary y; got 3 classes: [0, 1, 2]"
 
 
 _FEW = np.linspace(0.0, 1.0, 10)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the too-few-resamples refusal counts n_pos as y == 1 and n_neg as y == 0, so "
-    "-1/+1 labels, which scikit-learn scores, are reported as having no negatives",
-)
 @pytest.mark.parametrize(
     "call, prefix",
     [
@@ -517,23 +511,25 @@ def test_the_resample_refusal_counts_each_class_whatever_its_label(call, prefix)
     with pytest.raises(ValueError) as zero_one:
         call(np.array([0] + [1] * 9))
     assert str(zero_one.value) == prefix + " (n_pos=9, n_neg=1)"  # positive control
-    with pytest.raises(ValueError, match="only 0 of 1") as minus_plus:
+    with pytest.raises(ValueError) as minus_plus:
         call(np.array([-1] + [1] * 9))
-    assert "n_neg=0" not in str(minus_plus.value)
+    assert str(minus_plus.value) == prefix + " (n_pos=9, n_neg=1)"
 
 
 @pytest.mark.parametrize(
     "groups",
     [
-        np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, np.nan, np.nan]),
-        np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, None, None], dtype=object),
+        pytest.param(np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, np.nan, np.nan]), id="nan"),
+        pytest.param(
+            np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, None, None], dtype=object),
+            id="None",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="a None group label beside ints reaches np.unique's sort and leaks "
+                "numpy's TypeError; a NaN label is kept as one family since #46",
+            ),
+        ),
     ],
-    ids=["nan", "None"],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="a missing group label reaches np.unique / a dict keyed by NaN: NaN leaks "
-    "KeyError, None leaks numpy's TypeError from sorting",
 )
 def test_a_missing_group_label_is_refused_or_kept_as_one_group(groups):
     real = np.arange(12, dtype=float)
@@ -572,19 +568,15 @@ def test_a_reversed_span_does_not_let_a_control_overlap_it(kind):
     assert overlapping == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_shuffle checks attempts' type, not its sign: attempts=-3 returns "
-    "ShuffleResult(attempts=-3) and require_changed blames the sequence",
-)
 def test_a_negative_attempt_count_is_refused():
     seq = "ACGTTGCAACGGTACCATGA"
     assert cc.dinucleotide_shuffle(seq, 1, attempts=0) == cc.ShuffleResult(seq, False, 0)
     assert cc.dinucleotide_shuffle(seq, 1) == cc.ShuffleResult(  # positive control
         "ATGTAACACGGTTGACCGCA", True, 2
     )
-    with pytest.raises(ValueError, match="attempts"):
+    with pytest.raises(ValueError) as refused:
         cc.dinucleotide_shuffle(seq, 1, attempts=-3)
+    assert str(refused.value) == "attempts must be 0 or more, got -3"
 
 
 # --- non-finite and out-of-range parameters -----------------------------------
@@ -660,16 +652,13 @@ def test_a_large_float_seed_retries_with_fresh_draws():
     assert sum(not r.changed for r in large) <= 20
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="random.Random hashes a float seed, and hash(nan) is per object since Python "
-    "3.10, so dinucleotide_shuffle(seq, nan) differs from call to call",
-)
-def test_a_nan_seed_is_reproducible_or_refused():
+def test_a_nan_seed_is_refused_by_name():
     seq = "ABABBABAABABABBABABAABABBBABABAABABABBAB"
     same = {cc.dinucleotide_shuffle(seq, 5, attempts=1) for _ in range(8)}
     assert len(same) == 1 and same.pop().changed is True  # positive control
-    nans = [float("nan") for _ in range(8)]  # alive together: eight distinct objects
-    with _maybe_refused() as outcome:
-        outcome.value = {cc.dinucleotide_shuffle(seq, x, attempts=1).sequence for x in nans}
-    assert outcome.refused or len(outcome.value) == 1
+    with pytest.raises(ValueError) as refused:
+        cc.dinucleotide_shuffle(seq, float("nan"), attempts=1)
+    assert str(refused.value) == (
+        "seed is nan; a NaN seed hashes by object identity, so it cannot reproduce a "
+        "shuffle. Pass an int, a finite float, a str or bytes"
+    )
