@@ -29,7 +29,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   the AUROC was computed on a value that is not there. A `None`, NaN,
   `pd.NA`, NaT or infinite probability on an evaluated id now raises
   `ValueError: <name>: k evaluated ids have a missing or infinite
-  probability (e.g. {...})`, naming up to three. Only evaluated ids are
+  probability (NaN, None, NA, NaT or inf; e.g. {...})`, naming up to three. Only evaluated ids are
   checked: a missing score on a negative the match did not take changes
   nothing, as before. Every score that ranked before (a `Decimal`, a `bool`,
   a one-element list) ranks the same.

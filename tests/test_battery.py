@@ -490,7 +490,8 @@ def test_a_missing_or_infinite_probability_is_refused_by_its_id(bad):
     shown = {scored: bad}
     assert str(e.value) == (
         f"o: 1 evaluated ids have a missing or infinite probability "
-        f"(e.g. {shown!r}). An AUROC cannot rank a value that is not there."
+        f"(NaN, None, NA, NaT or inf; e.g. {shown!r}). "
+        f"An AUROC cannot rank a value that is not there."
     )
     # Positive control, and the refusal is scoped to the scored ids: the same
     # value on a negative the match left out changes nothing.
@@ -510,5 +511,6 @@ def test_the_missing_probability_refusal_counts_all_and_names_three():
     shown = {i: float("nan") for i in pos_ids[:3]}
     assert str(e.value) == (
         f"o: 5 evaluated ids have a missing or infinite probability "
-        f"(e.g. {shown!r}). An AUROC cannot rank a value that is not there."
+        f"(NaN, None, NA, NaT or inf; e.g. {shown!r}). "
+        f"An AUROC cannot rank a value that is not there."
     )

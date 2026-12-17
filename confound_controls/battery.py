@@ -198,12 +198,16 @@ def evaluate_confound(
     scores = [(g, prob_map[g]) for g in sub[id_column]]
     # A score that is not there went to scikit-learn, which said "Input
     # contains NaN." without naming the id; pd.NA and pd.NaT leaked float()'s
-    # TypeError; and np.datetime64('NaT') among float scores was ranked.
+    # TypeError; and np.datetime64('NaT') among float scores was ranked. The
+    # message spells out NaN, as every other entry point's refusal does: the
+    # repr shows a float NaN as `nan`, and a caller (or a test) looking for
+    # the NaN refusal searches for "NaN".
     absent = [(g, s) for g, s in scores if _missing_or_infinite(s)]
     if absent:
         raise ValueError(
             f"{name}: {len(absent)} evaluated ids have a missing or infinite probability "
-            f"(e.g. {dict(absent[:3])!r}). An AUROC cannot rank a value that is not there."
+            f"(NaN, None, NA, NaT or inf; e.g. {dict(absent[:3])!r}). "
+            f"An AUROC cannot rank a value that is not there."
         )
 
     y = sub[label_column].to_numpy()
