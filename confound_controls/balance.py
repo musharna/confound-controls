@@ -68,13 +68,33 @@ def _is_binary(*columns: np.ndarray) -> bool:
     return bool(np.isin(np.concatenate(columns), (0.0, 1.0)).all())
 
 
-def _variance(col: np.ndarray, binary: bool) -> float:
-    """Variance of one group's column. A 0/1 column uses p(1-p): its spread is a
-    function of its mean, and the sample estimate only adds noise to that."""
+def _exponent(*columns: np.ndarray) -> int:
+    """The power of two that brings the largest finite magnitude in `columns` into [0.5, 1).
+
+    An SMD and a variance ratio are ratios of the data to itself, but a
+    variance squares it: in the confound's own units the squares overflow to
+    inf above ~1e154 (every SMD then read 0.0, balanced) and underflow to 0
+    below ~1e-162 (every SMD read +-inf). Dividing the groups by a power of
+    two first is exact, so ordinary data give the same answer bit for bit."""
+    magnitudes = np.abs(np.concatenate(columns))
+    magnitudes = magnitudes[np.isfinite(magnitudes)]
+    largest = float(magnitudes.max()) if magnitudes.size else 0.0
+    return int(np.frexp(largest)[1])
+
+
+def _mean(col: np.ndarray, exponent: int) -> float:
+    """Mean of one group's column, in units of 2**exponent."""
+    return float(np.ldexp(col, -exponent).mean())
+
+
+def _variance(col: np.ndarray, binary: bool, exponent: int) -> float:
+    """Variance of one group's column, in units of 2**(2 * exponent). A 0/1
+    column uses p(1-p): its spread is a function of its mean, and the sample
+    estimate only adds noise to that."""
     if binary:
         p = float(col.mean())
-        return p * (1.0 - p)
-    return float(col.var(ddof=1)) if len(col) > 1 else 0.0
+        return float(np.ldexp(p * (1.0 - p), -2 * exponent))
+    return float(np.ldexp(col, -exponent).var(ddof=1)) if len(col) > 1 else 0.0
 
 
 def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", reference=None) -> list:
@@ -92,6 +112,7 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
 
     A confound with no spread gives 0.0 when the means agree and inf when they
     do not: the groups differ by something no amount of standardising can scale.
+    A group holding NaN has no mean, and gives nan.
     Complex input -- a complex array, or complex values in an object array --
     is refused rather than compared on its real part.
     """
@@ -110,14 +131,20 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
     out = []
     for j in range(pos.shape[1]):
         binary = _is_binary(ref_pos[:, j], ref_neg[:, j])
-        v_pos = _variance(ref_pos[:, j], binary)
-        v_neg = _variance(ref_neg[:, j], binary)
+        # The difference and the SD each in a unit that fits its own groups: a
+        # reference far smaller than the groups compared would underflow in
+        # theirs. The quotient is then moved back by the units' ratio, exactly.
+        e_diff = _exponent(pos[:, j], neg[:, j])
+        e_sd = _exponent(ref_pos[:, j], ref_neg[:, j])
+        v_pos = _variance(ref_pos[:, j], binary, e_sd)
+        v_neg = _variance(ref_neg[:, j], binary, e_sd)
         sd = np.sqrt((v_pos + v_neg) / 2.0) if denominator == "pooled" else np.sqrt(v_pos)
-        diff = float(pos[:, j].mean() - neg[:, j].mean())
+        diff = _mean(pos[:, j], e_diff) - _mean(neg[:, j], e_diff)
         if sd == 0:
-            out.append(0.0 if diff == 0 else float(np.copysign(np.inf, diff)))
+            # sign(nan) is nan; copysign(inf, nan) was a definite +-inf.
+            out.append(0.0 if diff == 0 else float(np.sign(diff) * np.inf))
         else:
-            out.append(diff / float(sd))
+            out.append(float(np.ldexp(diff / float(sd), e_diff - e_sd)))
     return out
 
 
@@ -219,9 +246,11 @@ def balance_report(
         if _is_binary(pos[:, j], neg[:, j]):
             ratios.append(float("nan"))
             continue
-        v_neg = _variance(matched_neg[:, j], False)
-        v_pos = _variance(matched_pos[:, j], False)
-        ratios.append(v_pos / v_neg if v_neg > 0 else float("inf" if v_pos > 0 else "nan"))
+        e = _exponent(matched_pos[:, j], matched_neg[:, j])
+        v_neg = _variance(matched_neg[:, j], False, e)
+        v_pos = _variance(matched_pos[:, j], False, e)
+        # A nan variance divides to nan; only a true 0 is the "no spread" case.
+        ratios.append(v_pos / v_neg if v_neg != 0 else float("inf" if v_pos > 0 else "nan"))
     return BalanceReport(
         columns=names,
         smd_before=smd_before,
