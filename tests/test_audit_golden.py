@@ -390,12 +390,9 @@ def test_bootstrap_refusal_is_pinned_whole_on_0_1_labels():
     assert bootstrap_auroc([0, 0, 1, 1], [0.1, 0.2, 0.8, 0.9], n=50, seed=1).point == 1.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bootstrap_auroc counts negatives as y == 0, but roc_auc_score also takes "
-    "-1/1 labels, so the refusal reports n_neg=0 for data holding negatives",
-)
 def test_bootstrap_refusal_counts_negatives_on_minus_one_one_labels():
+    # Seen to fail before #51: negatives were counted as y == 0, so -1/1
+    # labels printed n_neg=0. They are now counted as the smaller label.
     # Positive control: -1/1 labels are accepted, the AUROC is the 0/1 one.
     assert bootstrap_auroc([-1, -1, 1, 1], [0.1, 0.2, 0.8, 0.9], n=50, seed=1).point == 1.0
     with pytest.raises(ValueError) as e:
@@ -403,12 +400,9 @@ def test_bootstrap_refusal_counts_negatives_on_minus_one_one_labels():
     assert str(e.value).endswith("(n_pos=1, n_neg=1)")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="paired_delta_auroc counts negatives as y == 0, but roc_auc_score also "
-    "takes -1/1 labels, so the refusal reports n_neg=0 for data holding negatives",
-)
 def test_paired_delta_refusal_counts_negatives_on_minus_one_one_labels():
+    # Seen to fail before #50: negatives were counted as y == 0, so -1/1
+    # labels printed n_neg=0. They are now counted as the smaller label.
     p = [0.2, 0.8]
     # Positive control: on 0/1 labels the same refusal is pinned whole.
     with pytest.raises(ValueError) as e:
