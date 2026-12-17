@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -403,38 +404,35 @@ def test_mapping_order_and_frame_column_order_do_not_change_results():
 # --- Bugs: strict xfails ------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "dinucleotide_shuffle/knockout_span accept a NaN seed; random.Random "
-        "seeds it by hash(nan), which is identity-based, so each call shuffles differently"
-    ),
-)
-def test_a_nan_seed_is_refused_or_reproducible():
-    # Every base but the last (T) is always followed by T, so the first
-    # attempt's last-edge tree is always connected and the shuffle never
-    # retries (pinned below). It must not: a retry reseeds from `nan + 7919*k`,
-    # a temporary whose address -- so whose hash -- is usually reused, so every
-    # NaN seed whose first attempt failed collapsed onto one result. With SEQ,
-    # which fails its first attempt on ~3 seeds in 4, all 20 NaNs collapsed
-    # about one run in 400 and this strict xfail XPASSed on CI (Python 3.14).
+def test_a_nan_seed_is_refused_not_hashed_by_identity():
+    # Was a strict xfail: random.Random seeds a NaN by hash(nan), which is
+    # identity-based, so each call shuffled differently. Master now refuses a
+    # NaN seed by name (sequence.py), and the refusal is deterministic, so it
+    # is asserted outright -- on the shuffle and on knockout_span, which
+    # passes its seed on.
     seq = "GCTTTATGTATTTTTCTATTATTTTTATTGTCTT"
-    attempts = {cc.dinucleotide_shuffle(seq, s).attempts for s in range(200)}
-    assert attempts == {1}
     # Positive control: a finite float seed is reproducible, and shuffles
     # exactly as the equal int (random.Random seeds both by the value 7).
     assert cc.dinucleotide_shuffle(seq, 7.0) == cc.dinucleotide_shuffle(seq, 7)
     assert cc.dinucleotide_shuffle(seq, 7.0) == cc.ShuffleResult(
         "GTTATTATATTTTTCTTCTTGCTGTTATTATTTT", True, 1
     )
-    # The same input, NaN, held in distinct float objects as a caller reading a
-    # column with missing values would: either a refusal, or one answer.
-    nans = [float("nan") for _ in range(20)]
-    try:
-        results = {cc.dinucleotide_shuffle(seq, s) for s in nans}
-    except (TypeError, ValueError):
-        return
-    assert len(results) == 1, f"one NaN seed gave {len(results)} different shuffles"
+    assert cc.knockout_span(seq, 4, 20, 7.0) == cc.knockout_span(seq, 4, 20, 7)
+    # The same input, NaN, in distinct float objects as a caller reading a
+    # column with missing values would hold it, and as numpy's NaN.
+    for nan in (float("nan"), float("nan"), np.float64("nan")):
+        refusal = (
+            "^"
+            + re.escape(
+                f"seed is {nan!r}; a NaN seed hashes by object identity, so it cannot "
+                f"reproduce a shuffle. Pass an int, a finite float, a str or bytes"
+            )
+            + "$"
+        )
+        with pytest.raises(ValueError, match=refusal):
+            cc.dinucleotide_shuffle(seq, nan)
+        with pytest.raises(ValueError, match=refusal):
+            cc.knockout_span(seq, 4, 20, nan)
 
 
 @pytest.mark.xfail(
