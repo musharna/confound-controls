@@ -638,12 +638,9 @@ def test_the_battery_can_report_an_interval_too_wide_to_decide():
     assert out["gc"].verdict == INCONCLUSIVE
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="grouped_delta_ci leaks KeyError: nan when a family label is NaN",
-)
-def test_a_missing_family_label_does_not_leak_a_key_error():
+def test_a_missing_family_label_is_one_family_not_a_key_error():
+    # Was a strict xfail: the NaN family leaked `KeyError: nan` from the first
+    # resample that drew it. Fixed on master (#46); pinned here end to end.
     rng = np.random.default_rng(0)
     real, ko = rng.normal(1, 1, 60), rng.normal(0, 1, 60)
     groups = np.repeat(np.arange(10.0), 6)
@@ -651,19 +648,15 @@ def test_a_missing_family_label_does_not_leak_a_key_error():
     ok = grouped_delta_ci(real, ko, groups, n=BOOT)
     assert ok.n_groups == 10 and ok.mean == float((real - ko).mean())
     groups[:6] = np.nan  # family 0 unlabelled, as a pandas float column holds it
-    try:
-        res = grouped_delta_ci(real, ko, groups, n=BOOT)
-    except ValueError:
-        return  # refusing a missing label by name is a fix too
-    # Or the NaN rows form one family, as np.unique already counts them.
+    res = grouped_delta_ci(real, ko, groups, n=BOOT)
+    # The NaN rows are one family, resampled exactly as any other label that
+    # sorts last would be.
+    relabelled = np.repeat(np.arange(10.0), 6)
+    relabelled[:6] = 99.0
+    assert res == grouped_delta_ci(real, ko, relabelled, n=BOOT)
     assert res.n_groups == 10 and res.mean == ok.mean
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="incremental_validity flattens a 2-D feature, so (n/2, 2) passes as n rows and is fitted",
-)
 def test_a_two_column_feature_is_not_flattened_into_rows():
     y, X, signal, _, tr, te = _split()
     # Positive control: one feature as (n,) or (n, 1) is the same fit.
@@ -672,10 +665,15 @@ def test_a_two_column_feature_is_not_flattened_into_rows():
         X[tr], X[te], signal[tr, None], signal[te, None], y[tr], y[te], n=BOOT
     )
     assert flat == col
-    # Two columns holding half as many rows reshape to exactly n rows: the row
-    # check passes and the model is fitted on values interleaved across rows.
+    # Was a strict xfail: two columns holding half as many rows reshaped to
+    # exactly n rows, passed the row check and were fitted interleaved across
+    # rows. Fixed on master (#50): refused by shape, by name.
     two_cols_tr = signal[tr].reshape(-1, 2)
     two_cols_te = signal[te].reshape(-1, 2)
     assert two_cols_tr.shape == (60, 2)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as e:
         incremental_validity(X[tr], X[te], two_cols_tr, two_cols_te, y[tr], y[te], n=BOOT)
+    assert str(e.value) == (
+        "feature_train must hold one value per row (a 1-D array, a single column "
+        "or a single row); got shape (60, 2)"
+    )
