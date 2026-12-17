@@ -379,12 +379,11 @@ def test_retries_of_a_large_float_seed_draw_fresh_states():
     assert sum(r.changed for r in float_results) >= 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="dinucleotide_shuffle: a NaN seed hashes by object identity (Python 3.10+), so the same seed value gives different shuffles",
-)
 def test_a_nan_seed_is_reproducible_or_refused():
+    # A NaN seed hashed by object identity (Python 3.10+), so the same seed
+    # value gave different shuffles. As a strict xfail its outcome followed the
+    # memory layout: on one CI run the 20 NaNs gave one shuffle and it XPASSed.
+    # dinucleotide_shuffle now refuses a NaN seed by name.
     seq = "CCGTAATGCCTTTCCCTAACAGAGTTTTTCGAACTCGTGTTGTCGAGCGACGGAATTAGATCAG"
     # Positive control: equal float seeds held in distinct objects agree, and
     # distinct seeds give distinct shuffles of this sequence.

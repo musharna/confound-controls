@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `dinucleotide_shuffle` (and so `knockout_span`) accepted a NaN seed and
+  gave a different shuffle from call to call: `random.Random` seeds a number
+  from its hash, and since Python 3.10 a NaN hashes by object identity, so
+  the result followed where the NaN sat in memory. Every NaN a number type
+  can hold (float, numpy floats, complex, `Decimal` NaN and sNaN) is now
+  refused with a `ValueError` naming `seed`, before any draw. Every other
+  seed shuffles exactly as before; an infinity is hashed by value and stays
+  reproducible.
 - `grouped_delta_ci` indexed families with one pass over every row per family
   (`flatnonzero(codes == k)`), O(rows x families): 4,000 unclustered rows
   scanned 16 million elements, 10**6 rows would scan 10**12. One stable
