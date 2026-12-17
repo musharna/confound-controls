@@ -10,13 +10,15 @@ turned into an exception, and checks two things:
 - the valid paths, on realistic inputs, raise no warning at all -- not a
   DeprecationWarning, ResourceWarning, RuntimeWarning or a library
   FutureWarning -- and return exactly the pinned result; and
-- where a warning IS the only sign that something went wrong (an overflow
-  that zeroes an SMD, a deprecated stdlib seeding path), the defect is
+- where a warning IS the only sign that something went wrong, the defect is
   recorded as a strict xfail whose `raises=` names the exception it fails with
   today, so it is seen to fail for the stated reason and turns into an XPASS
-  the day it is fixed. The ComplexWarning cases (a cast that dropped the
-  imaginary part of complex cells in an object array) were fixed in #45 and
-  are kept as plain regression tests.
+  the day it is fixed. One is still open: a numpy integer seed sent down
+  Python 3.10's deprecated hash-seeding path. The others this audit recorded
+  (complex cells cast to their real part with a ComplexWarning, an SMD whose
+  variance overflowed to 0.0 with a RuntimeWarning, a NaN group label, pd.NA
+  in the ablation guard) have been fixed on master and are kept here as plain
+  regression tests.
 
 Every pinned value below was computed on both CI Pythons (3.10 and 3.13)
 against their locked dependency versions and is identical on each.
@@ -539,44 +541,28 @@ def test_grouped_delta_ci_refuses_complex_values_in_an_object_array(name):
         cc.grouped_delta_ci(**cplx, groups=groups, n=300, seed=2)
 
 
-# --- open defects: strict xfails -------------------------------------------
+# --- fixed on master since this audit: regression tests --------------------
 #
-# Each test below is a strict xfail whose `raises=` is the exception it fails
-# with today, so it is seen to fail for the stated reason and not some other,
-# and turns into a strict XPASS failure the day its bug is fixed.
+# These three began as strict xfails (an SMD of raw squares that overflowed to
+# 0.0 with a RuntimeWarning or underflowed to inf; a NaN group label leaking
+# KeyError; pd.NA leaking TypeError from the ablation guard). Master fixed
+# each, so they XPASSed; they now hold those fixes in place.
 
 
 @pytest.mark.parametrize(
     "scale",
     [
         pytest.param(2.0**20, id="2**20-control"),
-        pytest.param(
-            2.0**660,
-            id="2**660-overflow",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=RuntimeWarning,
-                reason="standardized_mean_differences squares raw deviations; variances "
-                "overflow to inf with a RuntimeWarning and the SMD reads 0.0 (balanced)",
-            ),
-        ),
-        pytest.param(
-            2.0**-700,
-            id="2**-700-underflow",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="standardized_mean_differences squares raw deviations; variances "
-                "underflow to 0 silently and the SMD reads inf",
-            ),
-        ),
+        pytest.param(2.0**660, id="2**660-overflow"),
+        pytest.param(2.0**-700, id="2**-700-underflow"),
     ],
 )
 def test_smd_is_unchanged_by_a_power_of_two_rescale(scale):
     # A power of two scales every mean, deviation and SD exactly, so the SMD
     # comes back as the same bits -- until a variance of raw squares leaves the
     # float range. matching._spread fixed this for the matchers (#33, LESSONS
-    # 2026-12-14); balance._variance still squares raw deviations.
+    # 2026-12-14); regression: balance squared raw deviations, so 2**660 read
+    # as 0.0 (balanced) with an overflow warning and 2**-700 as inf.
     pos, neg = np.array([1.0, 3.0]), np.array([-3.0, -1.0])
     want = [4.0 / math.sqrt(2.0)]
     assert cc.standardized_mean_differences(pos, neg) == want  # positive control
@@ -585,6 +571,57 @@ def test_smd_is_unchanged_by_a_power_of_two_rescale(scale):
     # What a caller is told about that match: still imbalanced at any scale.
     report = cc.balance_report(pos * scale, neg * scale, pos * scale, neg * scale)
     assert (report.smd_after, report.balanced()) == (want, False)
+
+
+def _family_scores():
+    real = np.round(np.random.RandomState(9).normal(0.4, 1, 30), 3)
+    ko = np.round(np.random.RandomState(10).normal(0.0, 1, 30), 3)
+    return real, ko, np.repeat(np.arange(6.0), 5)
+
+
+def test_grouped_delta_ci_takes_or_refuses_a_nan_group_label():
+    # Regression, found while sweeping for warnings (not itself one): a NaN
+    # label leaked KeyError: np.float64(nan). A
+    # family column read from a table with a missing family is float with NaN.
+    real, ko, groups = _family_scores()
+    with_nan, relabelled = groups.copy(), groups.copy()
+    with_nan[:5] = np.nan
+    relabelled[:5] = 99.0  # sorts last, where np.unique puts NaN
+    # Positive control: the same grouping with an ordinary label, silently.
+    want, caught = _recorded(cc.grouped_delta_ci, real, ko, relabelled, n=300, seed=2)
+    assert caught == []
+    assert want.n_groups == 6
+    try:
+        got = cc.grouped_delta_ci(real, ko, with_nan, n=300, seed=2)
+    except ValueError as exc:  # a refusal naming the cause is a fix too
+        assert "NaN" in str(exc) and "group" in str(exc)
+    else:
+        assert got == want
+
+
+def test_the_ablation_guard_handles_pandas_na_in_an_object_array():
+    # Regression, found while sweeping for warnings (not itself one): pd.NA
+    # leaked TypeError: boolean value of NA is ambiguous.
+    # `.to_numpy()` of a nullable (Float64/Int64) frame holding a missing value
+    # is an object array of pd.NA, which _missing's docstring sets out to cover.
+    frame = pd.DataFrame({"a": pd.array([1.0, None, 3.0], dtype="Float64"), "b": [1.0, 2.0, 3.0]})
+    real = frame.to_numpy()
+    assert real.dtype == object and real[1, 0] is pd.NA
+    # Positive control: the same with np.nan, pandas' other missing value.
+    nan_real = np.array([[1.0, 1.0], [np.nan, 2.0], [3.0, 3.0]], dtype=object)
+    with pytest.raises(ValueError, match="^ablation: the ablated input is identical"):
+        cc.assert_ablation_changed_input(nan_real, nan_real.copy())
+    changed = frame.assign(b=[9.0, 9.0, 9.0]).to_numpy()
+    assert cc.assert_ablation_changed_input(real, changed) is None
+    with pytest.raises(ValueError, match="^ablation: the ablated input is identical"):
+        cc.assert_ablation_changed_input(real, real.copy())
+
+
+# --- open defect: strict xfail ----------------------------------------------
+#
+# A strict xfail whose `raises=` is the exception it fails with today, so it is
+# seen to fail for the stated reason and not some other, and turns into a
+# strict XPASS failure the day its bug is fixed.
 
 
 _FIRST_TRY = "ACGTTGCAAGCTTACG" * 2
@@ -614,57 +651,3 @@ def test_a_numpy_integer_seed_is_never_seeded_through_a_deprecated_path(seed):
         assert str(exc).startswith("The only supported seed types are")
     else:
         assert got == want
-
-
-def _family_scores():
-    real = np.round(np.random.RandomState(9).normal(0.4, 1, 30), 3)
-    ko = np.round(np.random.RandomState(10).normal(0.0, 1, 30), 3)
-    return real, ko, np.repeat(np.arange(6.0), 5)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="grouped_delta_ci keys its group index on np.unique's NaN, which no other NaN "
-    "equals, so a NaN group label leaks KeyError: np.float64(nan)",
-)
-def test_grouped_delta_ci_takes_or_refuses_a_nan_group_label():
-    # Found while sweeping this module for warnings; not itself a warning. A
-    # family column read from a table with a missing family is float with NaN.
-    real, ko, groups = _family_scores()
-    with_nan, relabelled = groups.copy(), groups.copy()
-    with_nan[:5] = np.nan
-    relabelled[:5] = 99.0  # sorts last, where np.unique puts NaN
-    # Positive control: the same grouping with an ordinary label, silently.
-    want, caught = _recorded(cc.grouped_delta_ci, real, ko, relabelled, n=300, seed=2)
-    assert caught == []
-    assert want.n_groups == 6
-    try:
-        got = cc.grouped_delta_ci(real, ko, with_nan, n=300, seed=2)
-    except ValueError as exc:  # a refusal naming the cause is a fix too
-        assert "NaN" in str(exc) and "group" in str(exc)
-    else:
-        assert got == want
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="assert_ablation_changed_input compares object arrays holding pd.NA with "
-    "`a != a`, which yields NA, and leaks TypeError: boolean value of NA is ambiguous",
-)
-def test_the_ablation_guard_handles_pandas_na_in_an_object_array():
-    # Found while sweeping this module for warnings; not itself a warning.
-    # `.to_numpy()` of a nullable (Float64/Int64) frame holding a missing value
-    # is an object array of pd.NA, which _missing's docstring sets out to cover.
-    frame = pd.DataFrame({"a": pd.array([1.0, None, 3.0], dtype="Float64"), "b": [1.0, 2.0, 3.0]})
-    real = frame.to_numpy()
-    assert real.dtype == object and real[1, 0] is pd.NA
-    # Positive control: the same with np.nan, pandas' other missing value.
-    nan_real = np.array([[1.0, 1.0], [np.nan, 2.0], [3.0, 3.0]], dtype=object)
-    with pytest.raises(ValueError, match="^ablation: the ablated input is identical"):
-        cc.assert_ablation_changed_input(nan_real, nan_real.copy())
-    changed = frame.assign(b=[9.0, 9.0, 9.0]).to_numpy()
-    assert cc.assert_ablation_changed_input(real, changed) is None
-    with pytest.raises(ValueError, match="^ablation: the ablated input is identical"):
-        cc.assert_ablation_changed_input(real, real.copy())
