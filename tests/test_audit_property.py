@@ -23,7 +23,8 @@ wherever the relation is exact:
 Table-driven rather than Hypothesis: Hypothesis is not a locked dependency
 (see test_properties.py), and these tables run everywhere the suite runs.
 
-Bugs found are kept as strict xfails, each naming the line it reproduces.
+Bugs this file found were first kept as strict xfails; master has since fixed all
+of them (see each test's comment), so every case here is a plain test guarding a fix.
 """
 
 from __future__ import annotations
@@ -504,11 +505,9 @@ def _evaluate_in_units(df, prob, scale, method, **kw):
         )
 
 
-_UNIT_BUG = (
-    "balance.py:77 col.var(ddof=1) squares raw deviations: SMDs read 0.0 when a confound's "
-    "units are ~2**600 and inf at ~2**-600, though matching (_spread, #33) is unit-free"
-)
-_UNIT_XFAIL = pytest.mark.xfail(strict=True, raises=AssertionError, reason=_UNIT_BUG)
+# The 2**600 and 2**-600 rows were strict xfails: balance.py squared raw
+# deviations, so SMDs read 0.0 at 2**600 and inf at 2**-600. Fixed on master
+# by 0af234d / f59a6b4 (standardise by a power of two before squaring).
 
 
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
@@ -517,8 +516,8 @@ _UNIT_XFAIL = pytest.mark.xfail(strict=True, raises=AssertionError, reason=_UNIT
     [
         pytest.param(2.0**-20, id="2**-20"),
         pytest.param(2.0**40, id="2**40"),
-        pytest.param(2.0**600, id="2**600", marks=_UNIT_XFAIL),
-        pytest.param(2.0**-600, id="2**-600", marks=_UNIT_XFAIL),
+        pytest.param(2.0**600, id="2**600"),
+        pytest.param(2.0**-600, id="2**-600"),
     ],
 )
 def test_balance_of_a_match_does_not_depend_on_the_confounds_units(scale, method):
@@ -537,12 +536,10 @@ def test_balance_of_a_match_does_not_depend_on_the_confounds_units(scale, method
 
 
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
-# pytest.fail.Exception: the refusal is missing ("DID NOT RAISE"), nothing else.
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason=_UNIT_BUG)
 def test_an_imbalanced_match_is_refused_in_any_units(method):
     # In natural units the match leaves |SMD| = 1.009 and is refused. The same
     # data in units 2**600 times larger is the same match -- and was returned
-    # as "confound-robust", because every SMD came out 0.0.
+    # as "confound-robust", because every SMD came out 0.0 (fixed by 0af234d).
     msg = r"^confound: matching did not balance 'gc': \|SMD\| = 1\.009 after matching"
     with pytest.raises(ValueError, match=msg):
         _evaluate_in_units(_IMBALANCED, _IMBALANCED_PROB, 1.0, method)
@@ -785,16 +782,13 @@ def test_knockout_pipeline_confirms_an_order_reader_and_never_a_composition_read
     assert confirm_knockout(flipped, motif_ctrl) == NOT_CONFIRMED
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="sequence.py:371 keys groups by NaN, which matches no row and no later draw: KeyError",
-)
 def test_grouped_delta_counts_and_resamples_the_same_groups():
     # n_groups counts np.unique(groups), which keeps one NaN group; the
-    # resampling then looks each drawn group up by value. A NaN group (a
-    # missing family label from a float pandas column) must either be refused
-    # by name or resampled like any other group -- not leak a KeyError.
+    # resampling must draw from those same groups. It looked each drawn group
+    # up by value, and a NaN group (a missing family label from a float pandas
+    # column) matched nothing: KeyError. Fixed on master by 1a6bf8f / 70a09da,
+    # which resample the NaN family like any other, so the result is exactly
+    # the one with the label filled in.
     real, ko = np.array([1.0, 1, 1, 1, 1, 9, 9]), np.zeros(7)
     labelled = np.array([0.0, 1, 2, 3, 4, 5, 5])
     # Positive control: with the missing label filled in, six groups resample.
@@ -802,9 +796,4 @@ def test_grouped_delta_counts_and_resamples_the_same_groups():
     assert (ok.mean, ok.n_groups) == (pytest.approx(23 / 7), 6)
     with_nan = labelled.copy()
     with_nan[5:] = np.nan
-    try:
-        res = grouped_delta_ci(real, ko, with_nan, n=200)
-    except ValueError as e:
-        assert "group" in str(e)
-    else:
-        assert res == ok
+    assert grouped_delta_ci(real, ko, with_nan, n=200) == ok
