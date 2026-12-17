@@ -553,27 +553,58 @@ def test_bench_render_only_reproduces_the_committed_tables(bench):
     assert bench.render(res) != md
 
 
-def _bench_csv(rows) -> str:
-    # The writer bench/run.py main() uses for bench/results.csv.
-    buf = io.StringIO(newline="")
-    w = csv.DictWriter(
-        buf,
-        fieldnames=["scenario", "seed", "tool", "question", "answer", "score", "seconds"],
-        extrasaction="ignore",
+def _run_bench_main(bench, monkeypatch, out_dir: Path, committed: dict) -> None:
+    """Run bench/run.py's real main() with its tools stubbed to the committed rows.
+
+    Only the measuring is stubbed (each task, `versions()` and `availability()`
+    return what bench/results.json recorded); main() itself, including the
+    results.json / results.md / results.csv writers, runs as shipped, into out_dir.
+    """
+    versions = {k: v for k, v in committed["versions"].items() if k != "mlconfound"}
+    monkeypatch.setattr(bench, "BENCH", out_dir)
+    monkeypatch.setattr(bench, "versions", lambda: dict(versions))
+    monkeypatch.setattr(bench, "availability", lambda: dict(committed["availability"]))
+    monkeypatch.setattr(
+        bench,
+        "task_classifier",
+        lambda seeds, avail: (committed["classifier"], committed["versions"]["mlconfound"]),
     )
-    w.writeheader()
-    w.writerows(rows)
-    return buf.getvalue()
+    monkeypatch.setattr(
+        bench, "task_lalonde", lambda avail: (committed["lalonde"], committed["lalonde_meta"])
+    )
+    monkeypatch.setattr(
+        bench,
+        "task_shuffle",
+        lambda avail, n_seeds, n_uniform: tuple(
+            committed[k] for k in ("shuffle", "uniformity", "seed_pairs", "seed_pairs_expected")
+        ),
+    )
+    monkeypatch.setattr(bench, "task_scaling", lambda avail, sizes, budget: committed["scaling"])
+    seeds = len(committed["seeds"])
+    assert committed["seeds"] == list(range(seeds))
+    argv = ["--no-doc", "--seeds", str(seeds), "--budget", str(committed["budget"])]
+    assert bench.main(argv) == 0
 
 
-def test_bench_results_csv_is_what_main_writes_from_results_json():
-    rows = _committed_results()["classifier"]
+def test_bench_results_csv_is_what_main_writes_from_results_json(
+    bench, monkeypatch, tmp_path, capsys
+):
+    committed = _committed_results()
+    rows = committed["classifier"]
     with open(ROOT / "bench" / "results.csv", newline="") as fh:
-        committed = fh.read()
-    assert _bench_csv(rows) == committed
+        committed_csv = fh.read()
+
+    # The real main() writer, not a copy of it: a change to its fieldnames or
+    # options that is not followed by regenerating bench/results.csv fails here.
+    _run_bench_main(bench, monkeypatch, tmp_path, committed)
+    with open(tmp_path / "results.csv", newline="") as fh:
+        assert fh.read() == committed_csv
+    # The same run reproduces the other two files main() writes.
+    assert (tmp_path / "results.json").read_text() == (ROOT / "bench" / "results.json").read_text()
+    assert (tmp_path / "results.md").read_text() == (ROOT / "bench" / "results.md").read_text()
 
     # Reading it back: None was written as "", and every value is text.
-    back = list(csv.DictReader(io.StringIO(committed, newline="")))
+    back = list(csv.DictReader(io.StringIO(committed_csv, newline="")))
     assert len(back) == len(rows)
     refused = next(r for r in rows if r["seconds"] is None)
     i = rows.index(refused)
@@ -581,8 +612,13 @@ def test_bench_results_csv_is_what_main_writes_from_results_json():
     assert back[i]["seed"] == str(refused["seed"])
 
     # Negative control: a changed answer is a different file.
-    rows[0] = {**rows[0], "answer": "inconclusive"}
-    assert _bench_csv(rows) != committed
+    changed = tmp_path / "changed"
+    changed.mkdir()
+    committed["classifier"] = [{**rows[0], "answer": "inconclusive"}, *rows[1:]]
+    _run_bench_main(bench, monkeypatch, changed, committed)
+    with open(changed / "results.csv", newline="") as fh:
+        assert fh.read() != committed_csv
+    capsys.readouterr()  # main() prints the tables; keep them out of the report
 
 
 def _non_json_native(obj, path="res"):
