@@ -159,22 +159,14 @@ def test_auroc_ci_refuses_bounds_outside_the_auroc_range(fields):
         AurocCI(*fields)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="verdict calls an interval below chance ROBUST when recovery_threshold is negative",
-)
 def test_verdict_never_calls_an_interval_below_chance_robust():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
     below = AurocCI(0.3, 0.25, 0.35)
     # Positive control: with the default threshold the reversal is reported.
     assert cc.verdict(below, anchor=0.8) == INVERTED
     assert cc.verdict(AurocCI(0.8, 0.7, 0.9), anchor=0.8, recovery_threshold=-1.0) == ROBUST
-    try:
-        label = cc.verdict(below, anchor=0.8, recovery_threshold=-1.0)
-    except ValueError as exc:  # refusing a negative threshold is also a fix
-        assert _refused_by_package(exc)
-        return
-    assert label == INVERTED, label  # today: "confound-robust"
+    # Was "confound-robust" before the fix.
+    assert cc.verdict(below, anchor=0.8, recovery_threshold=-1.0) == INVERTED
 
 
 def test_bootstrap_auroc_at_two_samples_and_one_resample():
@@ -191,10 +183,14 @@ def test_bootstrap_auroc_at_two_samples_and_one_resample():
         cc.bootstrap_auroc([], [], n=1)
     with pytest.raises(ValueError, match=r"^n must be at least 1 resample, got -1$"):
         cc.bootstrap_auroc([0, 1], [0.1, 0.9], n=-1)
+    # A scalar y leaked IndexError (an xfail on #65, fixed on master).
+    with pytest.raises(
+        TypeError, match=r"^y must be a sequence with one entry per sample, got a scalar 0$"
+    ):
+        cc.bootstrap_auroc(0, 0.5, n=1)
 
 
 _ZERO_D_LEAKS = {
-    "bootstrap_auroc": IndexError,  # y.shape[0] on a 0-d array
     "paired_delta_auroc": AssertionError,  # Python's "len() of unsized object"
     "ablation_control": AssertionError,
 }
@@ -203,15 +199,18 @@ _ZERO_D_LEAKS = {
 @pytest.mark.parametrize(
     "fn",
     [
-        pytest.param(
-            name,
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=leak,
-                reason=f"{name} leaks Python's own error for 0-d (scalar) y and scores",
-            ),
-        )
-        for name, leak in _ZERO_D_LEAKS.items()
+        "bootstrap_auroc",  # leaked IndexError until master's fix; now refused
+        *(
+            pytest.param(
+                name,
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    raises=leak,
+                    reason=f"{name} leaks Python's own error for 0-d (scalar) y and scores",
+                ),
+            )
+            for name, leak in _ZERO_D_LEAKS.items()
+        ),
     ],
 )
 def test_scalar_labels_and_scores_are_refused_by_the_package(fn):
@@ -262,29 +261,21 @@ def test_match_negatives_with_zero_positives_or_zero_negatives():
         cc.match_negatives(np.empty((2, 0)), ["a"], np.empty((1, 0)))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="match_negatives('nearest') leaks scipy's 'data must be finite' for finite "
-    "confounds near the float maximum: the column mean overflows",
-)
 def test_nearest_matching_is_units_invariant_up_to_the_float_maximum():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
     reference = cc.match_negatives(_POS, _IDS, _NEG)
     assert reference.matched_ids == ["b", "c", "e", "d"]
     assert reference.distances == _NEAREST_DISTANCES
     # Positive control: the existing units tests' edge, same bits out.
     assert cc.match_negatives(_POS * 2.0**1000, _IDS, _NEG * 2.0**1000) == reference
     # Largest value here is 3 * 2**1021 ~ 6.7e307, finite and matchable.
+    # Leaked scipy's "data must be finite" here before the fix.
     assert cc.match_negatives(_POS * 2.0**1021, _IDS, _NEG * 2.0**1021) == reference
+    assert cc.match_negatives(_POS * 2.0**1022, _IDS, _NEG * 2.0**1022) == reference
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="propensity matching near the float maximum silently fits an intercept-only "
-    "model and pairs every positive at distance 0",
-)
 def test_propensity_matching_is_units_invariant_up_to_the_float_maximum():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
     ref_pos, ref_neg = cc.propensity_logit(_POS, _NEG)
     reference = cc.match_negatives(_POS, _IDS, _NEG, method="propensity")
     assert reference.matched_ids == ["d", "c", "b", "e"]
@@ -292,17 +283,14 @@ def test_propensity_matching_is_units_invariant_up_to_the_float_maximum():
     big_pos, big_neg = cc.propensity_logit(_POS * 2.0**1000, _NEG * 2.0**1000)
     assert np.array_equal(big_pos, ref_pos) and np.array_equal(big_neg, ref_neg)
     huge = cc.match_negatives(_POS * 2.0**1022, _IDS, _NEG * 2.0**1022, method="propensity")
-    # Today: ['a', 'b', 'c', 'd'], every distance 0.0, every logit log(4/5).
+    # Was ['a', 'b', 'c', 'd'], every distance 0.0, every logit log(4/5).
     assert huge.matched_ids == reference.matched_ids, huge
+    huge_pos, huge_neg = cc.propensity_logit(_POS * 2.0**1022, _NEG * 2.0**1022)
+    assert np.array_equal(huge_pos, ref_pos) and np.array_equal(huge_neg, ref_neg)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="caliper=inf with method='propensity' matches nothing when every logit is equal "
-    "(inf * 0 = nan caliper)",
-)
 def test_an_infinite_propensity_caliper_is_no_caliper_even_with_no_logit_spread():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
     ones, ids = np.ones((1, 1)), ["n0", "n1", "n2"]
     pool = np.ones((3, 1))
     uncapped = cc.match_negatives(ones, ids, pool, method="propensity")
@@ -315,8 +303,8 @@ def test_an_infinite_propensity_caliper_is_no_caliper_even_with_no_logit_spread(
     spread = cc.match_negatives(_POS, _IDS, _NEG, method="propensity", caliper=float("inf"))
     assert spread.matched_ids == ["d", "c", "b", "e"]
     capped = cc.match_negatives(ones, ids, pool, method="propensity", caliper=float("inf"))
-    # Today: caliper=nan and unmatched_positions=[0].
-    assert capped.matched_ids == ["n0"] and capped.distances == [0.0], capped
+    # Was caliper=nan and unmatched_positions=[0] (inf * 0 logit spread).
+    assert capped == cc.MatchResult(["n0"], [], 1, 3, [0], [0.0], float("inf"))
 
 
 # --- balance ------------------------------------------------------------------
@@ -348,14 +336,11 @@ def test_balanced_is_inclusive_at_its_threshold():
         report(float(_UP(0.1, 1.0))).require_balanced(0.1, name="m")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="standardized_mean_differences squares raw deviations: an SMD of 1.0 reads "
-    "0.0 (balanced) at 2**600 and inf at 2**-600; the variance ratio reads nan",
-)
 @pytest.mark.parametrize("power", [600, -600])
 def test_smd_and_variance_ratio_are_units_invariant_across_the_float_range(power):
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
+    # Before the fix an SMD of 1.0 read 0.0 (balanced) at 2**600 and inf at
+    # 2**-600, and the variance ratio read nan at both.
     assert cc.standardized_mean_differences(_SMD_POS, _SMD_NEG) == [1.0]
     # Positive control: same bits out where the squares stay in range.
     near = 2.0 ** (200 if power > 0 else -200)
@@ -365,10 +350,10 @@ def test_smd_and_variance_ratio_are_units_invariant_across_the_float_range(power
     ).variance_ratio_after == [1.0]
     s = 2.0**power
     smd = cc.standardized_mean_differences(_SMD_POS * s, _SMD_NEG * s)
-    assert smd == [pytest.approx(1.0, rel=1e-12)], smd  # today: [0.0] or [inf]
+    assert smd == [1.0], smd
     rep = cc.balance_report(_SMD_POS * s, _SMD_NEG * s, _SMD_POS * s, _SMD_NEG * s)
     assert not rep.balanced()
-    assert rep.variance_ratio_after == [pytest.approx(1.0, rel=1e-12)]  # today: [nan]
+    assert rep.variance_ratio_after == [1.0]
 
 
 # --- sequence: dinucleotide_counts, dinucleotide_shuffle, knockout_span -------
@@ -397,39 +382,30 @@ def test_shuffle_of_sequences_too_short_or_too_uniform_to_change():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="dinucleotide_shuffle accepts a negative attempts and reports "
-    "ShuffleResult(attempts=-3)",
-)
 def test_shuffle_refuses_a_negative_number_of_attempts():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
+    # It used to return ShuffleResult(seq, False, attempts=-3).
     # Positive control: one attempt is a real attempt.
     assert cc.dinucleotide_shuffle("ACGTTGCAACGTAGCTAGCATGCA", 3, attempts=1).attempts == 1
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^attempts must be 0 or more, got -3$"):
         cc.dinucleotide_shuffle("ACGTTGCAACGTAGCTAGCATGCA", 3, attempts=-3)
 
 
 _SHUFFLEABLE = "ACGTTGCAACGTAGCTAGCATGCA"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a NaN seed shuffles differently on every call: random.Random hashes it, and "
-    "hash(nan) is the object's id",
-)
 def test_a_nan_seed_is_reproducible_or_refused():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
+    # 20 distinct NaN objects used to give 9-12 different shuffles.
     # Positive control: distinct float objects with an ordinary value agree.
     halves = [float("1.5") for _ in range(20)]
     assert len({cc.dinucleotide_shuffle(_SHUFFLEABLE, s).sequence for s in halves}) == 1
-    nans = [float("nan") for _ in range(20)]  # kept alive, so 20 distinct ids
-    try:
-        outs = {cc.dinucleotide_shuffle(_SHUFFLEABLE, s).sequence for s in nans}
-    except (ValueError, TypeError) as exc:  # refusing a NaN seed is also a fix
-        assert _refused_by_package(exc)
-        return
-    assert len(outs) == 1, f"{len(outs)} different shuffles from one (seq, seed)"
+    for nan in (float("nan"), np.nan, np.float64("nan")):
+        with pytest.raises(
+            ValueError,
+            match=rf"^seed is {re.escape(repr(nan))}; a NaN seed hashes by object identity",
+        ):
+            cc.dinucleotide_shuffle(_SHUFFLEABLE, nan)
 
 
 def test_knockout_span_at_both_ends_of_the_sequence():
@@ -524,39 +500,24 @@ def test_grouped_delta_at_its_min_groups_edge_and_one_resample():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="grouped_delta_ci leaks KeyError(nan) when a group label is NaN",
-)
 def test_a_nan_group_label_is_resampled_or_refused():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
+    # It leaked KeyError(nan); the NaN-labelled row is now its own group.
     labels = np.arange(6.0)
     real = np.arange(6.0)
     # Positive control: six numeric labels, six groups.
     assert cc.grouped_delta_ci(real, np.zeros(6), labels, n=50).n_groups == 6
     labels[-1] = np.nan
-    try:
-        got = cc.grouped_delta_ci(real, np.zeros(6), labels, n=50)
-    except ValueError as exc:  # refusing a missing group label is also a fix
-        assert _refused_by_package(exc)
-        return
-    assert got.n_groups == 6 and got.mean == 2.5, got
+    got = cc.grouped_delta_ci(real, np.zeros(6), labels, n=50)
+    assert got == GroupedDelta(2.5, 1.2041666666666668, 3.6291666666666664, 6)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="grouped_delta_ci leaks numpy's 'Calling nonzero on 0d arrays' for scalar input",
-)
 def test_scalar_scores_are_one_observation_or_refused():
+    # Was a strict xfail on #65; fixed on master, kept as a regression test.
+    # It leaked numpy's "Calling nonzero on 0d arrays"; a scalar is one observation now.
     one = cc.grouped_delta_ci([1.0], [0.0], ["a"], n=10, min_groups=1)
     assert one == GroupedDelta(1.0, 1.0, 1.0, 1)
-    try:
-        got = cc.grouped_delta_ci(1.0, 0.0, "a", n=10, min_groups=1)
-    except (ValueError, TypeError) as exc:
-        assert _refused_by_package(exc), f"{type(exc).__name__}: {exc}"
-        return
-    assert got == one
+    assert cc.grouped_delta_ci(1.0, 0.0, "a", n=10, min_groups=1) == one
 
 
 @pytest.mark.xfail(
