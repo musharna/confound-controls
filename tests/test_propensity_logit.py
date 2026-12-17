@@ -266,3 +266,56 @@ def test_no_confound_columns_is_refused_by_name():
     # Positive control: one overlapping confound fits.
     pos_logit, neg_logit = propensity_logit([[0.0], [1.0], [2.0]], [[0.5], [1.5], [-1.0]])
     assert pos_logit.shape == (3,) and neg_logit.shape == (3,)
+
+
+@pytest.mark.parametrize("value", [0.1, 0.7, 123.456])
+def test_a_constant_confound_whose_mean_rounds_is_still_dropped(value):
+    # Regression: a column was judged constant by `sd == 0`, computed from its
+    # floating-point mean. 256 copies of 0.1 do not sum to exactly 256 * 0.1, so
+    # the mean was off by an ulp, every deviation was that ulp, and the column
+    # standardised to a nonzero constant collinear with the intercept: the fit
+    # refused the data as "separate ... or collinear". 7.0 (the test above) has
+    # an exact mean, so it never showed.
+    pos, neg = _dyadic_groups()
+    stacked = np.full(len(pos) + len(neg), value)
+    assert stacked.mean() != value  # the input this test exists for
+    want = propensity_logit(pos, neg)
+    got = propensity_logit(np.insert(pos, 1, value, axis=1), np.insert(neg, 1, value, axis=1))
+    _assert_identical(got, want)
+    # Positive control: the column with one positive and one negative moved off
+    # the constant is kept (each level holds both classes, so nothing
+    # separates), and it moves the fit.
+    varied_pos, varied_neg = np.insert(pos, 1, value, axis=1), np.insert(neg, 1, value, axis=1)
+    varied_pos[0, 1] = varied_neg[0, 1] = 2 * value
+    assert not np.array_equal(propensity_logit(varied_pos, varied_neg)[0], want[0])
+
+
+def test_a_confound_whose_sum_overflows_is_still_fitted():
+    # Regression: the column mean was taken in the confound's own units, and
+    # 256 values out at 2**1020 sum past the largest float, so the mean was
+    # inf, every standardised value nan, `sd > 0` False, and the confound was
+    # dropped: every sample got the intercept-only logit and nothing said so.
+    # Scaling by 2**1020 is exact, so the logits must be the same bits.
+    pos, neg = _dyadic_groups()
+    want = propensity_logit(pos, neg)
+    scale = 2.0**1020
+    with np.errstate(over="ignore"):
+        assert np.isinf((np.r_[pos, neg] * scale).sum(0)).any()  # the input this test is about
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # an overflow on the way warns first
+        got = propensity_logit(pos * scale, neg * scale)
+    _assert_identical(got, want)
+
+
+@pytest.mark.parametrize(("n_pos_cols", "n_neg_cols"), [(2, 1), (1, 3)])
+def test_groups_with_different_confound_counts_are_refused_by_name(n_pos_cols, n_neg_cols):
+    # Regression: match_negatives refuses this by name, but propensity_logit
+    # handed the arrays to np.vstack, which leaked numpy's "all the input array
+    # dimensions except for the concatenation axis must match exactly".
+    pos = np.column_stack([BIN_POS] * n_pos_cols)
+    neg = np.column_stack([BIN_NEG] * n_neg_cols)
+    message = f"confound count differs: positives have {n_pos_cols}, negatives have {n_neg_cols}"
+    with pytest.raises(ValueError, match=_whole(message)):
+        propensity_logit(pos, neg)
+    # Positive control: the same groups with matching confound counts fit.
+    _assert_binary_fit(*propensity_logit(pos[:, :1], neg[:, :1]))
