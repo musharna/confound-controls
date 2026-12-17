@@ -16,7 +16,9 @@ dependency; tests/test_properties.py skips without it).
 
 Every test that pins a real bug is `xfail(strict=True)` with the bug in its
 reason, and carries a positive control that the legitimate path works. Each
-was run against the current code and seen to fail for the stated reason.
+was run against the code it was written on and seen to fail for the stated
+reason. Once master fixes a bug, its test loses the marker and stays as a
+regression test (a comment above it names the fix).
 """
 
 from __future__ import annotations
@@ -182,16 +184,15 @@ def test_dinucleotide_counts_refuses_a_non_str_sequence(make):
     _assert_refused(cc.dinucleotide_counts, make("ACGT"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_shuffle takes a negative `attempts` and reports a "
-    "ShuffleResult with attempts=-3, a negative count of attempts made",
-)
 def test_a_negative_attempts_count_is_refused_or_reports_a_real_count():
+    # Found by this audit as a strict xfail (attempts=-3 came back as
+    # ShuffleResult(attempts=-3)); fixed on master, so now a regression test.
     seq = "ACG" * 10 + "T"
     assert cc.dinucleotide_shuffle(seq, 0, 0) == cc.ShuffleResult(seq, False, 0)  # control
-    kind, out = _call(cc.dinucleotide_shuffle, seq, 0, -3)
-    assert kind == "refused" or out.attempts >= 0, out
+    assert _call(cc.dinucleotide_shuffle, seq, 0, -3) == (
+        "refused",
+        "attempts must be 0 or more, got -3",
+    )
 
 
 # Shuffleable sequences whose last base occurs once, so most attempts fail the
@@ -289,19 +290,26 @@ def test_paired_bootstraps_fuzzed_are_ordered_and_stable():
     assert (same.delta, same.lo, same.hi, same.verdict) == (0.0, 0.0, 0.0, cc.NO_EFFECT)
 
 
+_LEAKS_LEN = pytest.mark.xfail(
+    strict=True,
+    reason="a 0-d (scalar) score/label input leaks Python's 'len() of unsized object' "
+    "TypeError from the length check instead of a refusal",
+)
+# bootstrap_auroc (leaked IndexError) and grouped_delta_ci (leaked numpy's 0-d
+# nonzero ValueError) were found by this audit as strict xfails and fixed on
+# master; they stay as regression cases.
 _ZERO_D = [
-    pytest.param(cc.bootstrap_auroc, (1, 0.5), {}, id="bootstrap_auroc-IndexError"),
-    pytest.param(cc.ablation_control, (1, 0.5, 0.4), {}, id="ablation_control-len"),
-    pytest.param(cc.paired_delta_auroc, (1, 0.5, 0.4), {}, id="paired_delta_auroc-len"),
+    pytest.param(cc.bootstrap_auroc, (1, 0.5), {}, id="bootstrap_auroc"),
+    pytest.param(
+        cc.ablation_control, (1, 0.5, 0.4), {}, id="ablation_control-len", marks=_LEAKS_LEN
+    ),
+    pytest.param(
+        cc.paired_delta_auroc, (1, 0.5, 0.4), {}, id="paired_delta_auroc-len", marks=_LEAKS_LEN
+    ),
     pytest.param(cc.grouped_delta_ci, (1.0, 0.5, 1), {"min_groups": 1}, id="grouped_delta_ci"),
 ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a 0-d (scalar) score/label input leaks IndexError (bootstrap_auroc "
-    "y.shape[0]), Python's len() TypeError, or numpy's 0-d nonzero ValueError",
-)
 @pytest.mark.parametrize(("fn", "args", "kwargs"), _ZERO_D)
 def test_a_scalar_where_an_array_belongs_is_refused(fn, args, kwargs):
     # Positive control: the same values as 1-element arrays are decoded (a
@@ -416,11 +424,8 @@ def test_smds_fuzzed_are_the_same_bits_in_any_container_and_within_2_pow_400_any
         assert scaled == want, k
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="balance.py squares raw deviations (_variance: col.var), so a confound in "
-    "units >= ~2**512 gets SMD 0.0 (reads balanced) and <= ~2**-512 gets SMD inf",
-)
+# Found by this audit as a strict xfail (raw squares gave SMD 0.0 at 2**600 and
+# inf at 2**-600); fixed on master (0af234d, f59a6b4), so now a regression test.
 @pytest.mark.parametrize("k", [600, -600])
 def test_smd_and_variance_ratio_do_not_depend_on_the_units(k):
     pos, neg = np.array([[1.0], [3.0]]), np.array([[0.0], [2.0]])
@@ -444,11 +449,8 @@ def _imbalanced_frame(k: int) -> tuple[pd.DataFrame, dict]:
     return df, {i: float(g) / 100 for i, g in zip(ids, gc)}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="evaluate_confound's balance gate passes an imbalanced match when the "
-    "confound is in units >= ~2**512, because its SMDs come back 0.0 (balance.py:77)",
-)
+# Found by this audit as a strict xfail (the gate passed this match at 2**600,
+# its SMDs read 0.0); fixed on master with the units fix above.
 def test_the_balance_gate_refuses_an_imbalanced_match_in_any_units():
     def outcome(k):
         df, probs = _imbalanced_frame(k)
