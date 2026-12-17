@@ -1330,12 +1330,8 @@ def test_incremental_validity_refuses_complex_values_held_in_an_object_array():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="the too-few-resamples refusal counts negatives as y == 0, so with the {-1, 1} labels "
-    "scikit-learn accepts it reports n_neg=0 for 30 negatives",
-)
+# Fixed on master (#50): the too-few-resamples refusal counted negatives as
+# y == 0, so with the {-1, 1} labels scikit-learn accepts it said n_neg=0.
 @pytest.mark.parametrize(
     "fn", [cc.bootstrap_auroc, cc.paired_delta_auroc], ids=lambda f: f.__name__
 )
@@ -1353,19 +1349,51 @@ def test_too_few_resamples_refusal_counts_negatives_for_minus_one_one_labels(fn)
         if fn is cc.bootstrap_auroc
         else cc.DeltaResult(1.0, 0.0, -1.0, -1.0, -1.0, 1.0, cc.HARMS, 1)
     )
-    _refuses_naming((ValueError,), ["n_neg=30"], fn, y_pm, *scores, n=1, seed=0)
+    _refuses(
+        ValueError,
+        "only 0 of 1 bootstrap resamples contained both classes; the interval would be built "
+        "from too few replicates to mean anything (n_pos=1, n_neg=30)"
+        if fn is cc.bootstrap_auroc
+        else "only 0 of 1 resamples contained both classes; the interval would rest on too few "
+        "replicates to mean anything (n_pos=1, n_neg=30)",
+        fn,
+        y_pm,
+        *scores,
+        n=1,
+        seed=0,
+    )
+
+
+def test_paired_delta_auroc_refuses_more_than_two_classes_naming_y():
+    # Fixed on master for paired_delta_auroc only; its two siblings are below.
+    p = np.arange(6.0)
+    _refuses(
+        ValueError,
+        "AUROC needs both classes present in y",
+        cc.paired_delta_auroc,
+        [0, 0, 0],
+        p[:3],
+        p[:3],
+    )
+    _refuses(
+        ValueError,
+        "AUROC needs a binary y; got 3 classes: [0, 1, 2]",
+        cc.paired_delta_auroc,
+        [0, 1, 2, 0, 1, 2],
+        p,
+        p[::-1],
+        n=5,
+    )
 
 
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="three-class y is not refused by the bootstrap entry points; scikit-learn's "
-    "\"multi_class must be in ('ovo', 'ovr')\" leaks, naming a parameter the caller cannot pass "
-    "and not y",
+    reason="three-class y is not refused by bootstrap_auroc or ablation_control (paired_delta_auroc "
+    "now refuses it); scikit-learn's \"multi_class must be in ('ovo', 'ovr')\" leaks, naming a "
+    "parameter the caller cannot pass and not y",
 )
-@pytest.mark.parametrize(
-    "fn", [cc.bootstrap_auroc, cc.paired_delta_auroc, cc.ablation_control], ids=lambda f: f.__name__
-)
+@pytest.mark.parametrize("fn", [cc.bootstrap_auroc, cc.ablation_control], ids=lambda f: f.__name__)
 def test_bootstrap_entry_points_refuse_more_than_two_classes_naming_y(fn):
     p = np.arange(6.0)
     scores = (p,) if fn is cc.bootstrap_auroc else (p, p[::-1])
@@ -1375,21 +1403,20 @@ def test_bootstrap_entry_points_refuse_more_than_two_classes_naming_y(fn):
     _refuses_naming((ValueError,), ["y"], fn, [0, 1, 2, 0, 1, 2], *scores, n=5)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="dinucleotide_shuffle accepts attempts <= 0 and returns ShuffleResult(seq, False, "
-    "attempts), so require_changed() blames 'short, low-complexity' sequences for a shuffle that "
-    "was never tried (attempts=-3 reports '-3 attempts')",
-)
-@pytest.mark.parametrize("attempts", [0, -3])
-def test_dinucleotide_shuffle_refuses_a_non_positive_attempt_count(attempts):
+# Fixed on master: a negative budget returned ShuffleResult(seq, False, -3),
+# which require_changed() blamed on the sequence. Master keeps attempts=0 as
+# a budget of none, reported as none (tests/test_sequence.py pins it).
+@pytest.mark.parametrize("attempts", [-1, -3])
+def test_dinucleotide_shuffle_refuses_a_negative_attempt_count(attempts):
     assert cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0, attempts=2) == cc.ShuffleResult(
         "ACGCTGCAAGTT", True, 2
     )
-    _refuses_naming(
-        (ValueError,),
-        ["attempts", str(attempts)],
+    assert cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0, attempts=0) == cc.ShuffleResult(
+        "ACGTTGCAAGCT", False, 0
+    )
+    _refuses(
+        ValueError,
+        f"attempts must be 0 or more, got {attempts}",
         cc.dinucleotide_shuffle,
         "ACGTTGCAAGCT",
         0,
@@ -1400,12 +1427,15 @@ def test_dinucleotide_shuffle_refuses_a_non_positive_attempt_count(attempts):
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="sample_control_span accepts attempts <= 0 and silently makes one fallback draw instead "
-    "of refusing the count",
+    reason="sample_control_span accepts a negative attempts budget and silently makes one fallback "
+    "draw, where dinucleotide_shuffle now refuses one ('attempts must be 0 or more')",
 )
-@pytest.mark.parametrize("attempts", [0, -3])
-def test_sample_control_span_refuses_a_non_positive_attempt_count(attempts):
-    assert cc.sample_control_span(30, 10, [(0, 10)], np.random.RandomState(0), attempts=1).disjoint
+@pytest.mark.parametrize("attempts", [-1, -3])
+def test_sample_control_span_refuses_a_negative_attempt_count(attempts):
+    # Positive control: attempts=0 is master's "one fallback draw, reported as
+    # it fell" (tests/test_audit_statemachine.py pins it), not a refusal.
+    zero = cc.sample_control_span(30, 10, [(0, 10)], np.random.RandomState(0), attempts=0)
+    assert zero == cc.ControlSpan(12, 10, True)
     _refuses_naming(
         (ValueError,),
         ["attempts", str(attempts)],
@@ -1610,22 +1640,19 @@ def test_nan_thresholds_are_refused_by_name(case):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity reshapes a multi-column feature to (-1, 1): (20, 2) features beside "
-    "40 rows of confounds are interleaved into one column and scored without a word, and (40, 2) "
-    "is reported as 'feature=80' rows",
-)
-def test_incremental_validity_refuses_a_multi_column_feature_by_name():
+# Fixed on master: reshape(-1, 1) interleaved a (20, 2) feature into 40 rows
+# and scored it without a word, and reported a (40, 2) one as "feature=80".
+@pytest.mark.parametrize("shape", [(20, 2), (40, 2)])
+def test_incremental_validity_refuses_a_multi_column_feature_by_name(shape):
     y = np.r_[np.zeros(20), np.ones(20)]
     conf = (np.arange(40.0) % 7).reshape(-1, 1)
     feat = y + np.arange(40) % 3
     assert cc.incremental_validity(conf, conf, feat, feat, y, y, n=20).verdict == cc.ADDS
-    two_col = feat.reshape(20, 2)
-    _refuses_naming(
-        (ValueError,),
-        ["feature_train"],
+    two_col = feat.reshape(20, 2) if shape == (20, 2) else np.column_stack([feat, feat])
+    _refuses(
+        ValueError,
+        f"feature_train must hold one value per row (a 1-D array, a single column or a single "
+        f"row); got shape {shape}",
         cc.incremental_validity,
         conf,
         conf,
