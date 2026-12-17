@@ -30,7 +30,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
-from ._checks import as_index
+from ._checks import as_index, refuse_complex, require_threshold
 
 ADDS = "adds-signal"
 HARMS = "harms"
@@ -75,11 +75,26 @@ def paired_delta_auroc(
         raise ValueError(
             f"lengths differ: y={len(y)}, base={len(p_base)}, augmented={len(p_augmented)}"
         )
-    if len(np.unique(y)) < 2:
+    classes = np.unique(y)
+    if len(classes) < 2:
         raise ValueError("AUROC needs both classes present in y")
+    # roc_auc_score's own refusal of a third class names its `multi_class`
+    # argument, which this function does not take.
+    if len(classes) > 2:
+        raise ValueError(
+            f"AUROC needs a binary y; got {len(classes)} classes: {classes[:5].tolist()}"
+            + (" ..." if len(classes) > 5 else "")
+        )
+    # roc_auc_score scores the larger label as the positive class, whatever
+    # the labels are spelled: -1/1, 1/2, False/True or two strings.
+    negative, positive = classes
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    # `(hi - lo) > nan` is False, so a NaN cap reported NO_EFFECT for an
+    # interval of any width: the opt-in was off, and nothing said so.
+    if max_ci_width is not None:
+        require_threshold(max_ci_width, "max_ci_width")
 
     base = roc_auc_score(y, p_base)
     aug = roc_auc_score(y, p_augmented)
@@ -101,7 +116,7 @@ def paired_delta_auroc(
         raise ValueError(
             f"only {len(deltas)} of {n} resamples contained both classes; the "
             f"interval would rest on too few replicates to mean anything "
-            f"(n_pos={int((y == 1).sum())}, n_neg={int((y == 0).sum())})"
+            f"(n_pos={int((y == positive).sum())}, n_neg={int((y == negative).sum())})"
         )
 
     deltas_arr = np.asarray(deltas)
@@ -160,22 +175,31 @@ def incremental_validity(
     # The float cast below keeps only the real part of complex input, and numpy
     # merely warns, so both models were fitted and scored on numbers the caller
     # never passed. scikit-learn refuses complex data, and so does
-    # paired_delta_auroc; refuse it here too, before the cast, by name.
+    # paired_delta_auroc; refuse it here too, before the cast, by name. Asking
+    # only the dtype let an object array of complex cells through to the cast.
     for name, values in (
         ("X_train_confounds", X_train_confounds),
         ("X_test_confounds", X_test_confounds),
         ("feature_train", feature_train),
         ("feature_test", feature_test),
     ):
-        if np.iscomplexobj(values):
-            raise ValueError(
-                f"{name} is complex; casting it to float would drop the imaginary part"
-            )
+        refuse_complex(values, name)
 
     X_train_confounds = np.asarray(X_train_confounds, dtype=float)
     X_test_confounds = np.asarray(X_test_confounds, dtype=float)
-    feature_train = np.asarray(feature_train, dtype=float).reshape(-1, 1)
-    feature_test = np.asarray(feature_test, dtype=float).reshape(-1, 1)
+    feature_train = np.asarray(feature_train, dtype=float)
+    feature_test = np.asarray(feature_test, dtype=float)
+    # One feature: one value per row. Flattening a (rows, 2) feature gave it
+    # 2 * rows rows, and the row check below then named a count the caller's
+    # array does not have. A single row is accepted, as it always was.
+    for name, values in (("feature_train", feature_train), ("feature_test", feature_test)):
+        if sum(d > 1 for d in values.shape) > 1:
+            raise ValueError(
+                f"{name} must hold one value per row (a 1-D array, a single column "
+                f"or a single row); got shape {values.shape}"
+            )
+    feature_train = feature_train.reshape(-1, 1)
+    feature_test = feature_test.reshape(-1, 1)
 
     if X_train_confounds.shape[0] != feature_train.shape[0]:
         raise ValueError(

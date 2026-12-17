@@ -33,6 +33,115 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   checked: a missing score on a negative the match did not take changes
   nothing, as before. Every score that ranked before (a `Decimal`, a `bool`,
   a one-element list) ranks the same.
+- `dinucleotide_shuffle` (and so `knockout_span`) accepted a NaN seed and
+  gave a different shuffle from call to call: `random.Random` seeds a number
+  from its hash, and since Python 3.10 a NaN hashes by object identity, so
+  the result followed where the NaN sat in memory. Every NaN a number type
+  can hold (float, numpy floats, complex, `Decimal` NaN and sNaN) is now
+  refused with a `ValueError` naming `seed`, before any draw. Every other
+  seed shuffles exactly as before; an infinity is hashed by value and stays
+  reproducible.
+- `grouped_delta_ci` indexed families with one pass over every row per family
+  (`flatnonzero(codes == k)`), O(rows x families): 4,000 unclustered rows
+  scanned 16 million elements, 10**6 rows would scan 10**12. One stable
+  argsort of `np.unique`'s codes now lists every family's rows in
+  O(n log n). Each family's rows keep their row order, so every interval is
+  unchanged to the bit (checked against the previous code on NaN, object,
+  datetime and 2-D labels).
+
+- `assert_ablation_changed_input` crashed on object input whose cells do not
+  compare to a bool, whether or not the ablation had changed anything: a
+  pandas string or nullable column with a missing value (`pd.NA`) leaked
+  `TypeError: boolean value of NA is ambiguous`, and an object column of
+  per-sample arrays (embeddings in a DataFrame) leaked numpy's `ValueError:
+  The truth value of an array with more than one element is ambiguous`. A
+  ragged list (token lists of different lengths) leaked numpy's
+  "inhomogeneous shape" `ValueError`. Where numpy cannot compare object input
+  in one call, it is now compared cell by cell: `pd.NA` is a missing value,
+  missing on both sides counting as unchanged as NaN already did, and a cell
+  holding two or more values is compared as an array by the same rules as a
+  whole input (float error inside `np.allclose`'s tolerance is no change, NaN
+  matches NaN). A ragged list becomes an object array of its rows. Input numpy
+  could already compare gets the same answer as before, by the same single
+  comparison.
+- `grouped_delta_ci` resampled families by a different rule from the one it
+  counted them by. `n_groups` and the mean come from `np.unique` over every
+  element, but each family's rows were collected with `groups == label` and
+  `np.where(...)[0]`. So a NaN family label (one family to `np.unique`, equal
+  to nothing under `==`) crashed the first resample that drew it with a bare
+  `KeyError: nan`; a 2-D input was resampled by row index, so a row holding
+  two families was drawn for each and the interval was wrong (the mean and
+  `n_groups` were right); and a 0-d input leaked numpy's `Calling nonzero on
+  0d arrays is not allowed`. Families now come from `np.unique`'s own inverse
+  over the flattened labels: all NaN labels are one family, every element is
+  one observation whatever the shape, and a 0-d input is one observation.
+  Every interval on 1-D labels, and on an `(n, 1)` column, is unchanged to
+  the bit.
+- `dinucleotide_shuffle` accepted a negative `attempts`, tried nothing, and
+  returned `ShuffleResult(seq, changed=False, attempts=-1)`, whose
+  `require_changed()` then said the shuffle failed "after -1 attempts". A
+  negative budget now raises `ValueError: attempts must be 0 or more, got
+  -1`. `attempts=0` still returns the input, reported as 0 attempts.
+- `standardized_mean_differences` and `balance_report` (and so
+  `evaluate_confound`'s balance check) gave wrong numbers for a confound in
+  very large or very small units, because a variance squares the raw values.
+  Above about 1e154 the squares overflowed: every SMD read 0.0, so a match
+  that balanced nothing passed `max_smd`; the README's own case, a classifier
+  that is nothing but the GC confound, came back `confound-robust` with GC in
+  units of 2**540. Below about 1e-162 they underflowed and every SMD read
+  +-inf; two groups of one huge equal value read nan; variance ratios read nan
+  in place of a number. Each mean difference and each SD is now taken after
+  dividing its groups' column by a power of two that fits them, which is
+  exact, so every result on ordinary data is unchanged bit for bit.
+- `standardized_mean_differences`, called directly on a group holding NaN
+  beside a reference with no spread, returned +-inf (`copysign(inf, nan)`),
+  and `balance_report` read a NaN variance in the matched negatives as a
+  variance ratio of inf. Both are now nan: a group with NaN in it has no mean
+  or variance to compare. (`evaluate_confound` was not affected:
+  `match_negatives` refuses NaN first.)
+- `verdict` (and so `evaluate_confound`, `run_battery` and
+  `battery_passes`) called an interval lying wholly BELOW chance
+  `confound-robust` whenever its point estimate recovered enough of the
+  anchor's signal. The robust branch asked whether the interval excluded
+  chance, which is true on either side of 0.5, and a percentile bootstrap can
+  leave the point outside its own interval: `bootstrap_auroc([0, 0, 1, 0, 0,
+  0], [4, 0, 3, 5, 2, 1], n=2, seed=2)` is `AurocCI(0.6, 0.2075, 0.4925)`, and
+  against an anchor of 0.6 it read as robust and passed the battery. A robust
+  result now needs `lo > 0.5`; this interval is `inverted`, as the README's
+  verdict table says. **Behaviour change** only for intervals with `hi < 0.5`
+  (previously robust when the point's recovery met the threshold); every
+  other verdict is unchanged.
+- `verdict` checked its `anchor` only after the `max_ci_width` cap, so an
+  anchor that `recovery` refuses (NaN, infinite, outside [0, 1], or at or
+  below 0.5) came back `inconclusive` for an interval wider than the cap and
+  raised for a narrower one. It is now checked first, and raises whatever
+  the interval.
+  **Behaviour change** only for such anchors with a cap set, which
+  `evaluate_confound` already refused (it computes `recovery` first).
+- `bootstrap_auroc` given a scalar `y` or `p` leaked a bare `IndexError:
+  tuple index out of range`. It now raises `TypeError: y must be a sequence
+  with one entry per sample, got a scalar 1` (or `p ...`).
+- `bootstrap_auroc`'s "only k of n bootstrap resamples contained both
+  classes" refusal counted `y == 1` as positives and `y == 0` as negatives.
+  scikit-learn scores the larger of the two labels as positive, so on
+  `{-1, 1}` labels the message said `n_neg=0`, and on `{1, 2}` it reported
+  the negatives as positives. It now counts the two labels scikit-learn
+  scored. The message text is otherwise unchanged.
+- `incremental_validity` refused a feature with more than one column as
+  `train rows differ: confounds=50, feature=100`, a row count the caller's
+  array does not have: it was flattened before the row check. It is now
+  refused by its shape (`feature_train must hold one value per row (a 1-D
+  array, a single column or a single row); got shape (50, 2)`). A 1-D
+  feature, a single column and a single row are accepted as before.
+- `paired_delta_auroc` (and so `incremental_validity`) counted `y == 1` and
+  `y == 0` in its "too few replicates" refusal, so labels spelled `-1/1`,
+  `1/2` or as strings were reported with a class count of 0 -- a refusal
+  that blamed an absent class on data holding both. It now counts the two
+  classes `roc_auc_score` scores (the larger label is the positive one);
+  `0/1` and boolean labels read as before. A `y` with three or more classes
+  is refused as `AUROC needs a binary y; got 3 classes: [0, 1, 2]` instead of
+  with scikit-learn's `multi_class must be in ('ovo', 'ovr')`, which names an
+  argument this function does not take; it was a `ValueError` before too.
 - `dinucleotide_shuffle` (and `knockout_span`, which passes its seed on)
   crashed with Python's own `TypeError` (`can only concatenate str (not
   "int") to str`) when given a `str`, `bytes`, `bytearray` or `None` seed and
@@ -72,10 +181,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   the labels hold a single class, gave `recovery` = nan and a confident
   verdict (`verdict(AurocCI(0.9, 0.85, 0.95), anchor=nan)` said `partial`),
   and an infinite anchor made every recovery 0, so no result could be
-  robust. A NaN or infinite `auroc` or `anchor` now raises `ValueError:
-  recovery needs a finite AUROC and anchor; got ...`. An anchor of `-inf`
-  was already refused; it now gets this message instead of the
-  above-chance one.
+  robust. Found by #44's fuzz pass and fixed by the same check as the
+  anchor entry below (#45): a NaN or infinite `auroc` or `anchor` raises
+  `ValueError: anchor must be an AUROC, a finite number in [0, 1]; got
+  nan. ...`. An anchor of `-inf` was already refused; it now gets this
+  message instead of the above-chance one.
 - `propensity_logit`, and so `match_negatives(method="propensity")`,
   standardised each confound by an SD computed from squared raw deviations:
   the defect #33 fixed in `method="nearest"` only. A confound that varied
@@ -87,6 +197,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   standardisation in power-of-two units, and the logit is the same bits
   whatever power-of-two units the confounds are in. Inside the old working
   range the standardised values, and so the logits, are unchanged.
+- A NaN, infinite or out-of-range anchor no longer produces a verdict.
+  `recovery` checked only `anchor <= 0.5`, which is False for NaN, so a NaN
+  anchor gave recovery NaN and `verdict` (and so `evaluate_confound`)
+  returned `partial` for an interval that is `confound-robust` against the
+  real anchor; an anchor given as a percentage (`62.9` for `0.629`) shrank
+  recovery a hundredfold to the same `partial`. `recovery` now raises
+  `ValueError: anchor must be an AUROC, a finite number in [0, 1]; got
+  62.9. ...`, and the same for its `auroc` argument. **Behaviour change**:
+  an anchor or AUROC that is NaN, infinite, below 0 or above 1 now raises
+  (one below 0 already raised, with the "at or below chance" message).
+- A NaN threshold is refused by name instead of deciding every result the
+  same way: `recovery_threshold` and `max_ci_width` of `verdict`,
+  `max_ci_width` of `ablation_control`, `paired_delta_auroc` and
+  `incremental_validity`, `max_smd` of `evaluate_confound`, and `threshold`
+  of `BalanceReport.balanced` / `require_balanced`. Every comparison with
+  NaN is False, so a NaN `recovery_threshold` made nothing robust, a NaN
+  `max_ci_width` silently turned the width cap off, and a NaN `max_smd`
+  raised "the matched set is still confounded" over a balanced match.
+  **Behaviour change**: these calls now raise `ValueError: max_ci_width is
+  NaN; ...`.
+- `match_negatives`, `incremental_validity` and `grouped_delta_ci` asked only
+  an argument's dtype whether it was complex, so an object array holding
+  numpy complex scalars (what `DataFrame.to_numpy()` gives for a complex
+  column beside a bool one) was cast to its real part with only a
+  `ComplexWarning`, and one holding Python `complex` leaked the cast's bare
+  `TypeError`. They now look at each cell, as `propensity_logit` and
+  `balance_report` already did, and raise `ValueError: pos_vecs is complex;
+  casting it to float would drop the imaginary part`.
+- `evaluate_confound` (and so `run_battery`) silently left out every row
+  whose label was neither 0 nor 1 -- NaN, 2, -1 -- from both the match and
+  the evaluation. It now raises `ValueError: gc: 3 row(s) of 'label' are
+  neither 0 nor 1 (e.g. [nan]). ...`. **Behaviour change**: a frame with
+  unlabelled or extra-class rows must have them dropped first. 0/1 labels
+  stored as bool, float, any integer type or pandas' nullable `Int64` are
+  accepted as before.
 - `match_negatives(method="propensity")` and `propensity_logit` silently
   ignored any confound holding a NaN or an infinity (#39). The column's
   standard deviation came out NaN, the model dropped it as if it were
@@ -299,6 +444,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   to control for"). **Behaviour change**: a generator of column names now
   evaluates exactly like the same names in a list, where it used to raise.
   A non-empty list or tuple gives the same result as before.
+- `propensity_logit`, and so `match_negatives(method="propensity")`,
+  `evaluate_confound` and `run_battery`, refused data holding a constant
+  confound column whose value does not average to itself in floating point
+  (twelve copies of `0.1`, say), with "the propensity model did not converge:
+  ... or are collinear". The column was judged constant by its computed SD,
+  which the mean's rounding made nonzero, so it was kept beside the
+  intercept. A column is now constant when its values are equal, and is
+  dropped as a constant of any other value already was. `method="nearest"`
+  gave the right match before and gives the same one now.
+- `match_negatives` and `propensity_logit` mishandled a confound whose values
+  are finite but whose column sum, or a deviation from its mean, is past the
+  largest float (values from about 1e307, e.g. 256 values near 2**1020):
+  `method="nearest"` leaked scipy's `ValueError: data must be finite`, and
+  `method="propensity"` dropped the column as if constant and matched every
+  positive at distance 0 on an intercept-only model, silently. Each column is
+  now standardised in units of a power of two near its largest value, where
+  neither overflows. Every other input gives the same match and the same
+  logits, bit for bit (4,000 seeded random inputs at scales from 1e-150 to
+  1e150).
+- Through `evaluate_confound` and `run_battery`, an object column holding
+  complex values (see the `match_negatives` entry on complex cells above) is
+  now refused at the match, with `pos_vecs is complex; casting it to float
+  would drop the imaginary part`, where it used to be refused later, at the
+  balance check (`unmatched: pos is complex; ...`). The exception type is
+  unchanged.
+- `match_negatives(method="propensity", caliper=float("inf"))` matched no
+  positive at all, and reported `caliper=nan`, when every propensity logit
+  was equal (every confound constant): the caliper is `caliper * SD(logit)`,
+  and `inf * 0` is `nan`, which no distance is within. Through
+  `evaluate_confound` this read as "no positive found a negative within
+  caliper inf". An infinite caliper now excludes nothing, as it already did
+  for `method="nearest"` and for logits with any spread.
+- `propensity_logit` given 2-D groups with different numbers of confound
+  columns leaked numpy's `np.vstack` error ("all the input array dimensions
+  except for the concatenation axis must match exactly"). It now raises the
+  `ValueError` `match_negatives` already raised for this input (`confound
+  count differs: positives have 2, negatives have 1`).
 
 ## [0.4.0] - 2026-09-18
 

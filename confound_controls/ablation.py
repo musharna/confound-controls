@@ -32,7 +32,7 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from ._checks import as_index
+from ._checks import as_index, require_threshold
 
 # What survived the ablation.
 STRUCTURE_DEPENDENT = "structure-dependent"  # ablation collapsed it to chance
@@ -73,21 +73,63 @@ def _missing(a: np.ndarray) -> np.ndarray:
     return np.zeros(a.shape, dtype=bool)
 
 
-def assert_ablation_changed_input(real, ablated, *, name: str = "ablation") -> None:
-    """Refuse an ablation that did not alter its input.
+def _as_array(x) -> np.ndarray:
+    """`x` as an array; a ragged nest of sequences as a 1-D object array of them.
 
-    Call this on the ABLATED REPRESENTATION (sequences, embeddings, features) --
-    not on the scores. Identical scores can also arise from a model that
-    genuinely ignores the ablated structure, which is a finding; identical
-    inputs are a broken pipeline, and the two must not be confused.
+    np.asarray refuses a list of rows of different lengths (tokenised sequences,
+    per-sample embeddings), which is a shape this guard is meant to take.
     """
-    real = np.asarray(real)
-    ablated = np.asarray(ablated)
+    try:
+        return np.asarray(x)
+    except ValueError:
+        rows = list(x)
+        out = np.empty(len(rows), dtype=object)
+        for i, row in enumerate(rows):
+            out[i] = row
+        return out
+
+
+def _is_container(x) -> bool:
+    try:
+        return np.ndim(x) > 0
+    except ValueError:  # a ragged nest, which np.asarray (and so np.ndim) refuses
+        return True
+
+
+def _is_missing_cell(x) -> bool:
+    """Whether a cell is unequal to itself, as `_missing` asks of a whole array.
+
+    pandas' `pd.NA != pd.NA` is NA, which refuses bool(): NA is its missing
+    value, so that counts as missing too.
+    """
+    try:
+        return bool(x != x)  # noqa: PLR0124 - only a missing value is unequal to itself
+    except TypeError:
+        return True
+
+
+def _same_cell(r, a) -> bool:
+    """Whether two cells of an object array hold the same value.
+
+    The question numpy's `==` and `_missing` ask of each cell, with an answer
+    where theirs was an error. A cell compared with `==` gives numpy a value it
+    turns into a bool; pandas' NA gives NA, which refuses, and an array-valued
+    cell (a column of embeddings) gives an array of two or more, which is
+    ambiguous. NA is a missing value; an array-like cell is compared as an
+    array, by the same rules as a whole input.
+    """
+    try:
+        if bool(r == a):
+            return True
+    except (TypeError, ValueError):
+        if _is_container(r) or _is_container(a):
+            return _identical(_as_array(r), _as_array(a))
+    return _is_missing_cell(r) and _is_missing_cell(a)
+
+
+def _identical(real: np.ndarray, ablated: np.ndarray) -> bool:
     if real.shape != ablated.shape:
-        raise ValueError(
-            f"{name}: shapes differ, real={real.shape} ablated={ablated.shape}; "
-            f"these are meant to be the same inputs with structure destroyed"
-        )
+        return False
     kinds = real.dtype.kind + ablated.dtype.kind
     # The tolerant comparison needs BOTH sides numeric. It used to take any
     # pair with one float or complex side, and np.allclose leaked numpy's
@@ -96,14 +138,42 @@ def assert_ablation_changed_input(real, ablated, *, name: str = "ablation") -> N
     if set(kinds) <= set("biufc") and set(kinds) & set("fc"):
         # equal_nan=True: NaN != NaN by default, so two IDENTICAL arrays
         # containing NaN slipped past the guard built to catch identical input.
-        identical = np.allclose(real, ablated, equal_nan=True)
-    else:
-        # The same hole on the exact path: NaT, and a NaN held in an object
-        # array (how pandas stores a missing value in an object column), are
-        # unequal to themselves too, so identical inputs holding one compared
-        # as changed. A position missing on both sides now counts as equal.
-        identical = np.all((real == ablated) | (_missing(real) & _missing(ablated)))
-    if identical:
+        return bool(np.allclose(real, ablated, equal_nan=True))
+    # The same hole on the exact path: NaT, and a NaN held in an object
+    # array (how pandas stores a missing value in an object column), are
+    # unequal to themselves too, so identical inputs holding one compared
+    # as changed. A position missing on both sides now counts as equal.
+    try:
+        return bool(np.all((real == ablated) | (_missing(real) & _missing(ablated))))
+    except (TypeError, ValueError):
+        if "O" not in kinds:
+            raise
+    # An object cell whose comparison is not a bool (pd.NA, an embedding)
+    # made numpy raise for the whole array: ask the same question cell by cell.
+    return all(_same_cell(r, a) for r, a in zip(real.ravel(), ablated.ravel()))
+
+
+def assert_ablation_changed_input(real, ablated, *, name: str = "ablation") -> None:
+    """Refuse an ablation that did not alter its input.
+
+    Call this on the ABLATED REPRESENTATION (sequences, embeddings, features) --
+    not on the scores. Identical scores can also arise from a model that
+    genuinely ignores the ablated structure, which is a finding; identical
+    inputs are a broken pipeline, and the two must not be confused.
+
+    Either input may be an array, a pandas object, or a nested list; rows of
+    different lengths, and object cells that are themselves arrays, are
+    compared cell by cell by the same rules. A value missing on both sides
+    (NaN, NaT, pd.NA) counts as unchanged.
+    """
+    real = _as_array(real)
+    ablated = _as_array(ablated)
+    if real.shape != ablated.shape:
+        raise ValueError(
+            f"{name}: shapes differ, real={real.shape} ablated={ablated.shape}; "
+            f"these are meant to be the same inputs with structure destroyed"
+        )
+    if _identical(real, ablated):
         raise ValueError(
             f"{name}: the ablated input is identical to the real input, so the "
             f"ablation did nothing. Every downstream comparison would report "
@@ -139,6 +209,10 @@ def ablation_control(
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    # `(d_hi - d_lo) > nan` is False, so a NaN cap classified an interval of
+    # any width as if the caller had not asked for one, and nothing said so.
+    if max_ci_width is not None:
+        require_threshold(max_ci_width, "max_ci_width")
 
     real_auc = roc_auc_score(y, p_real)
     abl_auc = roc_auc_score(y, p_ablated)

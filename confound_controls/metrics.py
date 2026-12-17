@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from ._checks import as_index
+from ._checks import as_index, require_threshold
 
 # Verdict vocabulary. `INCONCLUSIVE` has no counterpart in the source, which
 # had no way to say "this interval is too wide to decide" and folded those
@@ -67,9 +67,17 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
     """
     y = np.asarray(y)
     p = np.asarray(p)
+    # A scalar reached `.shape[0]` on a 0-d array and leaked a bare
+    # "IndexError: tuple index out of range", naming neither argument.
+    for name, arr in (("y", y), ("p", p)):
+        if arr.ndim == 0:
+            raise TypeError(
+                f"{name} must be a sequence with one entry per sample, got a scalar {arr.item()!r}"
+            )
     if y.shape[0] != p.shape[0]:
         raise ValueError(f"y has {y.shape[0]} entries, p has {p.shape[0]}")
-    if len(np.unique(y)) < 2:
+    classes = np.unique(y)
+    if len(classes) < 2:
         raise ValueError("AUROC needs both classes present in y")
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
@@ -89,11 +97,15 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
     # a run whose only resample missed a class then took percentiles of an
     # empty list and leaked IndexError. For odd n it also accepted 4 of 9.
     if 2 * len(stats) < n:
+        # roc_auc_score accepted y above, so it holds exactly two labels, and
+        # it scores the larger as positive. Counting `y == 1` and `y == 0`
+        # said n_neg=0 on {-1, 1} labels and swapped the classes on {1, 2}.
+        neg, pos = classes
         raise ValueError(
             f"only {len(stats)} of {n} bootstrap resamples contained both "
             f"classes; the interval would be built from too few replicates to "
-            f"mean anything (n_pos={int((y == 1).sum())}, "
-            f"n_neg={int((y == 0).sum())})"
+            f"mean anything (n_pos={int((y == pos).sum())}, "
+            f"n_neg={int((y == neg).sum())})"
         )
     lo, hi = np.percentile(stats, [2.5, 97.5])
     return AurocCI(float(point), float(lo), float(hi))
@@ -104,19 +116,22 @@ def recovery(auroc: float, anchor: float) -> float:
 
     `anchor` is the unmatched/uncontrolled AUROC this result is being compared
     against. An anchor at or below chance makes the ratio meaningless rather
-    than merely large, so it is refused; so is a NaN or infinite `auroc` or
-    `anchor`.
+    than merely large, so it is refused. So is anything that is not an AUROC
+    -- NaN, an infinity, a value outside [0, 1] -- in either argument.
     """
-    # `anchor <= 0.5` is False for NaN, so a NaN anchor (what recent
-    # scikit-learn returns for single-class labels) got through and verdict
-    # scored against it; an infinite anchor made every recovery 0. As AurocCI
-    # (#42): a guard against non-measurements asks isfinite.
-    if not (np.isfinite(auroc) and np.isfinite(anchor)):
-        raise ValueError(
-            f"recovery needs a finite AUROC and anchor; got auroc={auroc}, anchor={anchor}. "
-            f"A NaN AUROC is no measurement (recent scikit-learn returns one when the "
-            f"labels hold a single class), and an infinite one is not an AUROC."
-        )
+    # `anchor <= 0.5` is False for NaN, so a NaN anchor -- a baseline whose own
+    # computation failed, as recent scikit-learn's roc_auc_score does on
+    # single-class labels -- gave recovery NaN, and verdict, whose `>=` is False
+    # for NaN too, classified the interval as if no recovery bar existed: a
+    # confident "partial". An anchor passed as a percentage (62.9 for 0.629)
+    # shrank every recovery a hundredfold, the same way, without a word.
+    for arg, value in (("auroc", auroc), ("anchor", anchor)):
+        if not (np.isfinite(value) and 0.0 <= value <= 1.0):
+            raise ValueError(
+                f"{arg} must be an AUROC, a finite number in [0, 1]; got {value}. "
+                f"Recovery is a ratio of distances from chance, so NaN, an "
+                f"infinity or a percentage would rescale every verdict silently."
+            )
     if anchor <= 0.5:
         raise ValueError(
             f"anchor must be above chance to divide by its signal; got {anchor}. "
@@ -142,10 +157,28 @@ def verdict(
 
     `max_ci_width` is opt-in because the source had no such concept, and adding
     it silently would reclassify existing results.
+
+    A bad `anchor` (see `recovery`) or a NaN threshold raises ValueError,
+    whatever the interval.
     """
+    # A NaN threshold fails every comparison: a NaN recovery_threshold made no
+    # result robust, a NaN max_ci_width made none inconclusive, and either way
+    # a verdict came back as if the threshold had been met or missed.
+    require_threshold(recovery_threshold, "recovery_threshold")
+    if max_ci_width is not None:
+        require_threshold(max_ci_width, "max_ci_width")
+    # The anchor is checked before the width cap too: it used to be checked
+    # only past it, so a NaN or at-chance anchor came back INCONCLUSIVE for a
+    # wide interval and raised for a narrow one.
+    r = recovery(ci.point, anchor)
     if max_ci_width is not None and (ci.hi - ci.lo) > max_ci_width:
         return INCONCLUSIVE
-    if recovery(ci.point, anchor) >= recovery_threshold and ci.excludes_chance:
+    # ROBUST needs the interval to clear chance from ABOVE. This asked
+    # `ci.excludes_chance`, which is True on either side of 0.5, and recovery
+    # is scored on the point, which a percentile bootstrap can leave outside
+    # its interval: so an interval wholly below chance with a high point --
+    # the reversal INVERTED names -- read as confound-robust.
+    if r >= recovery_threshold and ci.lo > 0.5:
         return ROBUST
     if not ci.excludes_chance:
         return DRIVEN

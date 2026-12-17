@@ -422,6 +422,62 @@ def test_complex_input_is_refused_not_cast_to_its_real_part(position):
         incremental_validity(*data, n=50)
 
 
+def _object_of(values, cell):
+    """`values` as an OBJECT array of cell(value): numpy keeps each cell as given."""
+    out = np.empty(np.shape(values), dtype=object)
+    for index, value in np.ndenumerate(values):
+        out[index] = cell(value)
+    return out
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [np.complex128, complex, np.array],
+    ids=["numpy-scalars", "python-numbers", "0-d-arrays"],
+)
+@pytest.mark.parametrize("position", range(4), ids=_IV_ARRAYS)
+def test_complex_cells_of_an_object_array_are_refused_too(position, cell):
+    # Regression (fail-loud audit): the check above asked np.iscomplexobj,
+    # which reads only the dtype, so numpy complex scalars or 0-d arrays in an
+    # object array were fitted on their real parts with only a ComplexWarning;
+    # Python's complex leaked the cast's bare TypeError.
+    data = list(_iv_data(seed=5))
+    real_cell = np.float64 if cell is np.complex128 else (float if cell is complex else np.array)
+    # Positive control: real cells in an object array are accepted, as floats.
+    as_object = list(data)
+    as_object[position] = _object_of(data[position], real_cell)
+    assert as_object[position].dtype == object  # the input this test is about
+    assert incremental_validity(*as_object, n=50) == _iv_reference(*data, n=50, seed=42)
+
+    as_object[position] = _object_of(data[position] + 1j, cell)
+    assert as_object[position].dtype == object  # the dtype still shows nothing
+    name = _IV_ARRAYS[position]
+    msg = rf"^{name} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        incremental_validity(*as_object, n=50)
+
+
+def test_a_nan_max_ci_width_is_refused_not_ignored():
+    # Regression (fail-loud audit): `(hi - lo) > nan` is False, so a NaN cap
+    # reported NO_EFFECT for an interval of any width, as if it were off.
+    # The straddling interval of the boundary test above, about 0.6 wide.
+    rng = np.random.default_rng(3)
+    y = np.r_[np.ones(10, int), np.zeros(10, int)]
+    a = y + rng.normal(0, 1.0, 20)
+    b = y + rng.normal(0, 1.0, 20)
+    # Positive control: a real cap on this wide interval reports UNDERPOWERED.
+    assert paired_delta_auroc(y, a, b, n=200).verdict == NO_EFFECT
+    assert paired_delta_auroc(y, a, b, n=200, max_ci_width=0.05).verdict == UNDERPOWERED
+    message = (
+        "max_ci_width is NaN; every comparison with NaN is False, so it would "
+        "decide every result the same way without saying so"
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        paired_delta_auroc(y, a, b, n=200, max_ci_width=np.nan)
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        incremental_validity(*_iv_data(seed=5), n=50, max_ci_width=np.nan)
+
+
 # --- Exact pins for _fit_predict (#16: 7 surviving mutants) ----------------
 #
 # _fit_predict standardises the training confounds, fits a class-balanced
@@ -491,3 +547,267 @@ def test_fit_predict_runs_lbfgs_to_convergence_past_the_default_100_iterations()
         warnings.simplefilter("error", ConvergenceWarning)
         p = _fit_predict(X, y, X)
     assert np.array_equal(p, uncapped.predict_proba(scaler.transform(X))[:, 1])
+
+
+# --- Edge inputs found in the incremental.py correctness review -------------
+
+
+@pytest.mark.parametrize("position", range(4), ids=_IV_ARRAYS)
+@pytest.mark.parametrize(
+    "make_complex",
+    [np.complex128, complex],
+    ids=["numpy-complex-scalar", "python-complex"],
+)
+def test_complex_values_in_an_object_array_are_refused_not_cast(position, make_complex):
+    # Regression: the guard asked np.iscomplexobj of the array, which looks at
+    # the dtype only. An object array -- a DataFrame with a bool column and an
+    # object one, say, through .to_numpy() -- holding numpy complex scalars
+    # passed it, and the float cast kept each real part with nothing but a
+    # ComplexWarning: an imaginary part that carried the label perfectly went
+    # unseen. Python complex scalars leaked float()'s own TypeError instead.
+    # propensity_logit and balance_report already look at each cell (#16).
+    data = list(_iv_data(seed=5))
+    y_tr, y_te = data[4], data[5]
+    labels = y_tr if position in (0, 2) else y_te
+
+    # Positive control: the same real values, held in an object array, are
+    # accepted and analysed exactly as the float array is.
+    real = np.asarray(data[position], dtype=object)
+    as_object = data.copy()
+    as_object[position] = real
+    ok = incremental_validity(*as_object, n=50)
+    assert ok == _iv_reference(*data, n=50, seed=42)
+
+    # The imaginary part is the label itself; the real part is unchanged.
+    flat = data[position].reshape(len(labels), -1)
+    cells = [[make_complex(v, 5.0 * lab) for v in row] for row, lab in zip(flat, labels)]
+    bad = np.empty(flat.shape, dtype=object)
+    bad[...] = cells
+    data[position] = bad.reshape(data[position].shape)
+    name = _IV_ARRAYS[position]
+    msg = rf"^{name} is complex; casting it to float would drop the imaginary part$"
+    with pytest.raises(ValueError, match=msg):
+        incremental_validity(*data, n=50)
+
+
+# Three rows: one positive, two negatives, under each spelling of the labels.
+# roc_auc_score takes the larger of the two labels as the positive class.
+_LABEL_SPELLINGS = {
+    "0/1": np.array([1, 0, 0]),
+    "-1/1": np.array([1, -1, -1]),
+    "1/2": np.array([2, 1, 1]),
+    "bool": np.array([True, False, False]),
+    "str": np.array(["pos", "neg", "neg"]),
+}
+
+
+@pytest.mark.parametrize("spelling", list(_LABEL_SPELLINGS), ids=list(_LABEL_SPELLINGS))
+def test_too_few_resamples_message_counts_the_classes_auroc_uses(spelling):
+    # Regression: the message counted `y == 1` and `y == 0`, so labels spelled
+    # any other way were miscounted: -1/1 read n_neg=0, 1/2 read n_pos=2 (the
+    # negatives) and n_neg=0, and string labels read n_pos=0, n_neg=0 -- a
+    # refusal that blamed an absent class on data holding both.
+    y = _LABEL_SPELLINGS[spelling]
+    p_base, p_aug = np.array([0.2, 0.8, 0.1]), np.array([0.8, 0.2, 0.1])
+    with pytest.raises(ValueError, match=_too_few(1, 4, 1, 2)):
+        paired_delta_auroc(y, p_base, p_aug, n=4, seed=3)
+    # Positive control: every spelling gives the 0/1 result exactly.
+    reference = paired_delta_auroc(_LABEL_SPELLINGS["0/1"], p_base, p_aug, n=4, seed=0)
+    assert paired_delta_auroc(y, p_base, p_aug, n=4, seed=0) == reference
+
+
+def test_more_than_two_classes_is_refused_by_name():
+    # Regression: a three-class y passed the "both classes" check and reached
+    # roc_auc_score, whose refusal -- "multi_class must be in ('ovo', 'ovr')"
+    # -- names an argument paired_delta_auroc does not have.
+    y, weak, strong = _scores(n=40)
+    y3 = y.copy()
+    y3[0] = 2
+    msg = r"^AUROC needs a binary y; got 3 classes: \[0, 1, 2\]$"
+    with pytest.raises(ValueError, match=msg):
+        paired_delta_auroc(y3, weak, strong, n=20)
+    # A y of scores rather than labels lists the first five values, not all.
+    msg = r"^AUROC needs a binary y; got 40 classes: \[0, 1, 2, 3, 4\] \.\.\.$"
+    with pytest.raises(ValueError, match=msg):
+        paired_delta_auroc(np.arange(40), weak, strong, n=20)
+    # Positive control: the same scores with two classes are accepted.
+    assert paired_delta_auroc(y, weak, strong, n=20).n_resamples_used == 20
+
+
+@pytest.mark.parametrize("side", ["feature_train", "feature_test"])
+def test_a_multi_column_feature_is_refused_by_its_shape(side):
+    # Regression: the feature was flattened with reshape(-1, 1), so a
+    # (rows, 2) feature became 2*rows rows and was refused as "train rows
+    # differ: confounds=50, feature=100" -- a row count the caller's array
+    # does not have. It is one feature: one value per row.
+    conf_tr, conf_te, f_tr, f_te, y_tr, y_te = _iv_data(seed=6, n_train=50, n_test=40)
+    feats = {"feature_train": f_tr, "feature_test": f_te}
+    two = np.column_stack([feats[side], feats[side]])
+    bad = dict(feats, **{side: two})
+    msg = (
+        rf"^{side} must hold one value per row \(a 1-D array, a single column or "
+        rf"a single row\); got shape \({len(feats[side])}, 2\)$"
+    )
+    with pytest.raises(ValueError, match=msg):
+        incremental_validity(
+            conf_tr, conf_te, bad["feature_train"], bad["feature_test"], y_tr, y_te
+        )
+
+    # Positive control: the feature as a 1-D array, a column or a row is the
+    # same analysis, exactly.
+    reference = _iv_reference(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, n=40, seed=42)
+    for shape in ((-1,), (-1, 1), (1, -1)):
+        shaped = dict(feats, **{side: feats[side].reshape(shape)})
+        res = incremental_validity(
+            conf_tr, conf_te, shaped["feature_train"], shaped["feature_test"], y_tr, y_te, n=40
+        )
+        assert res == reference
+
+
+# --- Table-driven properties ------------------------------------------------
+#
+# Hypothesis is not a locked dependency (tests/test_properties.py is skipped
+# without it), so the module's invariants are checked over a fixed table of
+# generated cases instead: few rows and many ties, so the resample floor, tied
+# scores and exact zeros are all reached, and both outcomes -- a result, or the
+# "too few replicates" refusal -- occur in the table (asserted below).
+
+_PROPERTY_SEEDS = range(24)
+_RESAMPLES = 20
+
+
+def _property_case(seed):
+    """Labels and two tied, correlated score vectors; sizes from 2 to 30 rows."""
+    rng = np.random.RandomState(1000 + seed)
+    # A quarter of the table has 2 to 4 rows, where a resample often misses a
+    # class and the replicate floor is reached.
+    rows = int(rng.randint(2, 5)) if seed % 4 == 0 else int(rng.randint(5, 31))
+    n_pos = int(rng.randint(1, rows))
+    y = np.r_[np.ones(n_pos, int), np.zeros(rows - n_pos, int)]
+    rng.shuffle(y)
+    base = np.round(y * rng.uniform(0, 2) + rng.normal(0, 1, rows), int(rng.randint(0, 3)))
+    aug = np.round(base + y * rng.uniform(-1, 1) + rng.normal(0, 0.5, rows), 1)
+    cap = [None, 0.0, 0.1, 0.5, np.inf][seed % 5]
+    return y, base, aug, int(rng.randint(0, 2**31 - 1)), cap
+
+
+def _delta_or_refusal(y, base, aug, **kwargs):
+    try:
+        return paired_delta_auroc(y, base, aug, **kwargs)
+    except ValueError as exc:
+        # The only refusal a two-class y can reach is the replicate floor, and
+        # its counts are the classes that are present.
+        n_neg, n_pos = np.unique(y, return_counts=True)[1]
+        assert str(exc).endswith(f"(n_pos={n_pos}, n_neg={n_neg})"), exc
+        assert str(exc).startswith("only "), exc
+        return None
+
+
+def test_the_property_table_reaches_both_outcomes():
+    # Positive control for the table itself: a table that only ever refused,
+    # or never did, would leave one branch of every property below untested.
+    outcomes = set()
+    for seed in _PROPERTY_SEEDS:
+        y, base, aug, rs, cap = _property_case(seed)
+        res = _delta_or_refusal(y, base, aug, n=_RESAMPLES, seed=rs, max_ci_width=cap)
+        outcomes.add("refused" if res is None else res.verdict)
+    assert {"refused", ADDS, NO_EFFECT, UNDERPOWERED} <= outcomes, outcomes
+
+
+@pytest.mark.parametrize("seed", _PROPERTY_SEEDS)
+def test_paired_delta_properties(seed):
+    y, base, aug, rs, cap = _property_case(seed)
+    kwargs = {"n": _RESAMPLES, "seed": rs, "max_ci_width": cap}
+    res = _delta_or_refusal(y, base, aug, **kwargs)
+    if res is None:
+        return
+
+    # An ordered interval of AUROC differences, from at least half the draws.
+    assert -1.0 <= res.lo <= res.hi <= 1.0
+    assert 0.0 <= res.auroc_base <= 1.0 and 0.0 <= res.auroc_augmented <= 1.0
+    assert res.delta == res.auroc_augmented - res.auroc_base
+    assert 0.0 <= res.p_delta_le_0 <= 1.0
+    assert _RESAMPLES <= 2 * res.n_resamples_used and res.n_resamples_used <= _RESAMPLES
+
+    # The verdict is a function of the interval and the cap, and nothing else.
+    if res.lo > 0:
+        expected = ADDS
+    elif res.hi < 0:
+        expected = HARMS
+    elif cap is not None and res.hi - res.lo > cap:
+        expected = UNDERPOWERED
+    else:
+        expected = NO_EFFECT
+    assert res.verdict == expected
+    assert res.excludes_zero == (res.verdict in (ADDS, HARMS))
+
+    # Deterministic: the same call is the same result.
+    assert paired_delta_auroc(y, base, aug, **kwargs) == res
+
+    # AUROC reads ranks only: scores replaced by their ranks, ties kept, give
+    # the same result exactly.
+    from scipy.stats import rankdata
+
+    assert paired_delta_auroc(y, rankdata(base), rankdata(aug), **kwargs) == res
+
+    # The labels' spelling does not matter, only their order.
+    for spelled in (2 * y - 1, y + 1, y.astype(bool), np.where(y == 1, "pos", "neg")):
+        assert paired_delta_auroc(spelled, base, aug, **kwargs) == res
+
+    # Paired: swapping the models replays the same resamples with every
+    # difference negated, so the interval reflects through zero.
+    swapped = paired_delta_auroc(y, aug, base, **kwargs)
+    assert swapped.n_resamples_used == res.n_resamples_used
+    assert (swapped.auroc_base, swapped.auroc_augmented) == (res.auroc_augmented, res.auroc_base)
+    assert swapped.delta == pytest.approx(-res.delta, abs=EXACT)
+    assert swapped.lo == pytest.approx(-res.hi, abs=EXACT)
+    assert swapped.hi == pytest.approx(-res.lo, abs=EXACT)
+    # P(d <= 0) + P(d >= 0) = 1 + P(d == 0).
+    assert res.p_delta_le_0 + swapped.p_delta_le_0 >= 1.0 - EXACT
+    if min(abs(res.lo), abs(res.hi)) > 1e-9:
+        mirrored = {ADDS: HARMS, HARMS: ADDS}.get(res.verdict, res.verdict)
+        assert swapped.verdict == mirrored
+
+    # A model compared with itself differs by exactly nothing.
+    same = paired_delta_auroc(y, base, base, **kwargs)
+    assert (same.delta, same.lo, same.hi, same.p_delta_le_0) == (0.0, 0.0, 0.0, 1.0)
+    assert same.verdict == NO_EFFECT
+    assert same.n_resamples_used == res.n_resamples_used
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_incremental_validity_properties(seed):
+    rng = np.random.RandomState(2000 + seed)
+    n_train, n_test, k = int(rng.randint(12, 60)), int(rng.randint(12, 60)), int(rng.randint(1, 4))
+    y_tr = np.arange(n_train) % 2
+    y_te = np.arange(n_test) % 2
+    rng.shuffle(y_tr)
+    rng.shuffle(y_te)
+    conf_tr = rng.normal(size=(n_train, k)) + y_tr[:, None] * rng.uniform(0, 1, k)
+    conf_te = rng.normal(size=(n_test, k)) + y_te[:, None] * rng.uniform(0, 1, k)
+    gain = rng.uniform(0, 2)
+    f_tr, f_te = gain * y_tr + rng.normal(size=n_train), gain * y_te + rng.normal(size=n_test)
+    kwargs = {"n": 30, "seed": int(rng.randint(0, 2**31 - 1))}
+
+    res = incremental_validity(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, **kwargs)
+    # It is exactly the paired delta of the two models' test predictions.
+    assert res == _iv_reference(conf_tr, conf_te, f_tr, f_te, y_tr, y_te, **kwargs)
+    assert -1.0 <= res.lo <= res.hi <= 1.0
+
+    # Containers do not matter: lists, object arrays of floats and the feature
+    # as a column or a row are the same analysis.
+    as_lists = [a.tolist() for a in (conf_tr, conf_te, f_tr, f_te, y_tr, y_te)]
+    assert incremental_validity(*as_lists, **kwargs) == res
+    as_objects = [a.astype(object) for a in (conf_tr, conf_te, f_tr, f_te)]
+    assert incremental_validity(*as_objects, y_tr, y_te, **kwargs) == res
+    assert (
+        incremental_validity(conf_tr, conf_te, f_tr[:, None], f_te[None, :], y_tr, y_te, **kwargs)
+        == res
+    )
+
+    # Nor does the labels' spelling, as long as train and test spell them alike.
+    for spell in (lambda v: 2 * v - 1, lambda v: np.where(v == 1, "pos", "neg")):
+        relabelled = incremental_validity(
+            conf_tr, conf_te, f_tr, f_te, spell(y_tr), spell(y_te), **kwargs
+        )
+        assert relabelled == res

@@ -204,26 +204,17 @@ def test_reversing_the_scores_reflects_the_auroc_about_chance(case):
     assert flipped.balance == res.balance  # the match never sees the scores
 
 
-_BALANCE_SQUARES = pytest.mark.xfail(
-    strict=True,
-    reason="balance.py (out of this review's scope) takes the SD from squared raw "
-    "deviations: at 2**-1000 they square to 0 and |SMD| reads inf (a balanced match "
-    "is refused), at 2**1000 to inf and |SMD| reads 0.0 (any match passes max_smd). "
-    "The class #33 fixed in matching._spread. Remove this mark with that fix.",
-)
-
-
 @pytest.mark.parametrize(
     "k",
     [
-        pytest.param(-1000, marks=_BALANCE_SQUARES),
+        -1000,
         -500,
         -30,
         -1,
         1,
         30,
         500,
-        pytest.param(1000, marks=_BALANCE_SQUARES),
+        1000,
     ],
 )
 @pytest.mark.parametrize("case", CASES, ids=IDS)
