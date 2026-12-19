@@ -82,14 +82,7 @@ def test_an_exhausted_budget_resumed_with_a_larger_one_gives_the_one_shot_result
     [
         # Fixed by #46: it used to return ShuffleResult(seq, False, -1).
         "dinucleotide_shuffle",
-        pytest.param(
-            "sample_control_span",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="sample_control_span accepts a negative attempts and returns a "
-                "single fallback draw instead of refusing it",
-            ),
-        ),
+        "sample_control_span",
     ],
 )
 def test_a_negative_retry_budget_is_refused(call):
@@ -210,11 +203,6 @@ def test_seeds_7919_apart_do_not_give_the_same_shuffle():
 # --- sample_control_span: a failed call and the caller's PRNG ---------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="sample_control_span draws from the caller's rng before checking spans, so a "
-    "call refused for bad spans (BED strings) still advances it and a retry differs",
-)
 @_EVERY_PRNG_FLAVOUR
 def test_a_call_refused_for_its_spans_leaves_the_callers_rng_untouched(make_rng):
     # sequence.py:280-288 read `spans` only inside _clear, after the first

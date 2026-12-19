@@ -439,12 +439,6 @@ def test_control_span_that_fills_the_sequence_or_touches_a_real_span():
         assert got == ControlSpan(start, 2, clear), start
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span treats an empty real span (s == e) as overlapping a "
-    "control that straddles it",
-)
 def test_an_empty_real_span_overlaps_no_control_span():
     # Positive control: a one-base real span at [2, 3) does overlap [1, 3).
     assert cc.sample_control_span(4, 2, [(2, 3)], _FixedDraw(1), attempts=1) == ControlSpan(
@@ -459,12 +453,6 @@ def test_an_empty_real_span_overlaps_no_control_span():
     assert got == ControlSpan(1, 2, True), got  # today: disjoint=False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span accepts a real span with end < start and lets a control "
-    "land inside it, reported disjoint",
-)
 def test_a_real_span_written_backwards_is_not_silently_ignored():
     # Positive control: the same span written forwards blocks a control inside it.
     assert cc.sample_control_span(10, 2, [(2, 6)], _FixedDraw(3), attempts=1) == ControlSpan(
