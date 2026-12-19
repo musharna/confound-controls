@@ -831,11 +831,6 @@ def test_recovery_refuses_an_anchor_that_is_not_an_auroc():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="require_complete says the pool ran out when a caliper left negatives unused",
-)
 def test_require_complete_does_not_blame_the_pool_when_the_caliper_dropped_a_positive():
     # Positive control: two positives, one negative -- the pool really runs out.
     exhausted = cc.match_negatives([[0.0], [1.0]], ["a"], [[0.0]])
@@ -853,11 +848,6 @@ def test_require_complete_does_not_blame_the_pool_when_the_caliper_dropped_a_pos
     assert "the negative pool ran out" not in str(exc.value), str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="propensity_logit leaks numpy's broadcast error on a 1-D (single-confound) input",
-)
 def test_propensity_logit_answers_for_one_confound_given_as_a_flat_vector():
     pos, neg = [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]
     # Positive control: as columns the fit has a closed form, log(n_pos/n_neg) per level.

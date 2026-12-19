@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `MatchResult.require_complete()` (and so `evaluate_confound(...,
+  require_complete_match=True)`) said "the negative pool ran out" for every
+  incomplete match, also when a caliper left positives unmatched with
+  negatives still unused, which sent the caller to supply more negatives
+  instead of widening the caliper. When negatives are unused the message now
+  says how many, and that none is within the caliper; a pool that really ran
+  out is reported exactly as before.
+- `propensity_logit` did not check its arrays' shape: 1-D confounds were
+  stacked as rows and leaked numpy's "operands could not be broadcast", and
+  3-D confounds were refused as separation. Both are now refused as
+  `pos_vecs and neg_vecs must both be 2-D`, the message `match_negatives`
+  already gave.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the

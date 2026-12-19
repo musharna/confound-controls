@@ -245,12 +245,6 @@ def test_duplicate_negative_ids_are_refused():
     _refused(ValueError, "duplicate", match_negatives, pos, ["a", "a", "b"], neg)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="propensity_logit takes 1-D confounds and leaks numpy's "
-    "'operands could not be broadcast' from inside the Newton loop",
-)
 def test_propensity_logit_refuses_one_dimensional_confounds_by_shape():
     pos, neg = [0.1, 0.5, 0.9], [0.2, 0.4, 0.6]
     # Positive control: the same values as (n, 1) columns are fitted.

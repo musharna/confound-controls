@@ -247,16 +247,14 @@ def test_an_iteration_cap_without_convergence_is_refused_not_returned(monkeypatc
         propensity_logit(pos, neg)
 
 
-def test_a_three_d_input_is_fitted_with_its_trailing_axes_as_confounds():
-    # Pins current behaviour, not an endorsement: propensity_logit does not
-    # refuse a 3-D array (match_negatives does), and np.vstack/column_stack fit
-    # it as if its trailing axes were flattened into confound columns. Whether
-    # to refuse it is an open owner decision; this test makes a change visible.
+def test_a_three_d_input_is_refused_as_match_negatives_refuses_it():
+    # propensity_logit fitted a 3-D array as if its trailing axes were
+    # flattened into confound columns, and refused some as "separation"; it now
+    # refuses it by shape, as match_negatives always has.
     pos, neg = _groups(12, 40, 2, 5)
-    want = propensity_logit(pos, neg)
-    got = propensity_logit(pos[:, :, None], neg[:, :, None])
-    np.testing.assert_array_equal(got[0], want[0])
-    np.testing.assert_array_equal(got[1], want[1])
+    assert propensity_logit(pos, neg)[0].shape == (12,)  # positive control: 2-D fits
+    with pytest.raises(ValueError, match=r"^pos_vecs and neg_vecs must both be 2-D$"):
+        propensity_logit(pos[:, :, None], neg[:, :, None])
 
 
 @pytest.mark.parametrize("n_unmatched", [0, 1, 10, 11, 25])

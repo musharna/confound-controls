@@ -317,11 +317,6 @@ def test_require_selective_message_is_pinned_whole():
     assert m.require_selective() is m
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="MatchResult.require_complete always blames 'the negative pool ran out', "
-    "also when a caliper left positives unmatched with unused negatives still in the pool",
-)
 def test_require_complete_does_not_blame_the_pool_when_the_caliper_refused():
     # Positive control: no caliper, 3 positives on 2 negatives, the pool really ran out.
     m = match_negatives([[0.0], [1.0], [2.0]], ["a", "b"], [[0.0], [1.0]])
