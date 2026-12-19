@@ -146,11 +146,6 @@ def test_run_matchit_passes_paths_as_argv_without_a_shell(tmp_path, monkeypatch)
 
 @needs_bench
 @needs_matchit
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:211-212 hand treat/covariate names to matchit.R, whose "
-    "reformulate() (matchit.R:25) parses them as R code: a column name runs code in Rscript",
-)
 @pytest.mark.parametrize("role", ["covariate", "treatment"])
 def test_run_matchit_never_evaluates_a_column_name_as_r_code(tmp_path, role):
     df = _matchit_frame()
@@ -177,11 +172,6 @@ def test_run_matchit_never_evaluates_a_column_name_as_r_code(tmp_path, role):
 
 @needs_bench
 @needs_matchit
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:212 joins covariates with ',' and matchit.R:19 splits on ',': "
-    "a covariate named 'a,b' is silently matched as the two columns 'a' and 'b'",
-)
 def test_run_matchit_matches_on_exactly_the_covariates_named():
     df = _matchit_frame()
     rng = np.random.default_rng(1)

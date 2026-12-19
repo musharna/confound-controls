@@ -342,12 +342,6 @@ def test_main_writes_the_committed_results_from_the_committed_task_outputs(bench
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IndexError,
-    reason="bench/run.py:1023 accepts --seeds 0 (or negative); every task runs, then "
-    "render() at :862 indexes res['seeds'][0] and the run dies before results.json is written",
-)
 def test_run_rejects_a_zero_seed_count_before_any_task_runs(bench_run, tmp_path, capsys):
     run, calls = bench_run
     assert run.main(["--seeds", "1", "--no-doc"]) == 0  # positive control: 1 seed completes
