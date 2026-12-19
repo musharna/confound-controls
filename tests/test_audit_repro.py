@@ -435,14 +435,6 @@ def test_a_nan_seed_is_refused_not_hashed_by_identity():
             cc.knockout_span(seq, 4, 20, nan)
 
 
-@pytest.mark.xfail(
-    sys.version_info < (3, 11),
-    strict=True,
-    reason=(
-        "on Python 3.10 dinucleotide_shuffle accepts a hashable non-number seed "
-        "(tuple, frozenset), which random.Random seeds by hash(): output follows PYTHONHASHSEED"
-    ),
-)
 def test_a_tuple_seed_is_refused_or_reproducible_across_hash_seeds():
     # Positive control, in the same children: a str seed is reproducible.
     strs = set(_probe("shuffle_str_seed").values())

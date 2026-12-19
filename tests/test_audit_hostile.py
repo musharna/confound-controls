@@ -639,11 +639,6 @@ def test_a_nan_max_ci_width_is_refused(call, wide, narrow):
 _RETRY_SEQ = "AGGACGCGGAGACCGAAGCGGCCGAAGAGCGAGAAGACACT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="retries reseed from seed + 7919 * k, which a float seed >= ~1e20 absorbs, so "
-    "every retry reuses one seed and 39 of 40 seeds come back unchanged (ints: 6)",
-)
 def test_a_large_float_seed_retries_with_fresh_draws():
     ints = [cc.dinucleotide_shuffle(_RETRY_SEQ, k) for k in range(1, 41)]
     assert sum(not r.changed for r in ints) == 6  # positive control

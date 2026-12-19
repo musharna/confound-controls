@@ -41,6 +41,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   refused with a `ValueError` naming `seed`, before any draw. Every other
   seed shuffles exactly as before; an infinity is hashed by value and stays
   reproducible.
+- `dinucleotide_shuffle` (and so `knockout_span`) stopped on the first walk
+  that kept the counts even when that walk was the input itself, so a span
+  another draw reshuffles came back `changed=False` with attempts unspent and
+  `require_changed()` blamed the sequence (seeds 2 and 3 of the README's
+  `[8:20]` knockout, which the README counted as inert). A walk that rebuilds
+  the input now ends the loop only when it is the one walk the counts allow
+  (`"ACA"`, a homopolymer, `"ACG"*40 + "T"`), which those still return on
+  the same attempt as before; otherwise the next attempt is drawn. The
+  README's inert-knockout figure is re-measured on `[10:20]`, and
+  BENCHMARK.md notes the re-measured shuffle rows: draws are uniform over the
+  valid sequences other than the input, which `bench/run.py` now scores.
+- `dinucleotide_shuffle` reseeded each retry from `seed + 7919 * k` in float
+  arithmetic for a float seed, which rounds back to the seed from about
+  2**66 (and an infinity absorbs it), so every retry replayed the first
+  attempt and a reshufflable sequence came back unchanged after 50 attempts.
+  A finite float seed's retries are now computed exactly, and an infinite one
+  is made a number once by `random.Random`, as a str seed is. Every int, str
+  and bytes seed shuffles exactly as before, and so does every float seed
+  whose sum was exact: a whole number below 2**53, or a fraction such as 0.25.
+  A seed whose fraction the float sum rounded (0.1, 0.3) is retried from the
+  exact sum, so a shuffle that needed a retry differs for it (146 of the 200
+  seeds k/10 on a 21-mer that needs one).
+- On Python 3.10 `dinucleotide_shuffle` handed any hashable seed to
+  `random.Random`, which seeds it by `hash()` with a `DeprecationWarning`: a
+  tuple seed followed `PYTHONHASHSEED` from one process to the next, and
+  `np.int64(-1)` (hash -2) shuffled unlike -1. A numpy integer now shuffles
+  exactly as the int it equals, and any other seed outside None, int, float,
+  str, bytes and bytearray is refused with the `TypeError` Python 3.11+
+  raises. Nothing changes on 3.11+.
+- `dinucleotide_shuffle` walked each successor list with `pop(0)`, moving
+  every remaining element on each step: O(n**2 / alphabet) for n bases. It
+  now takes them from the end of the reversed list in the same order, so
+  every shuffle is unchanged; 200 kb went from 0.83 s to 0.09 s on one host,
+  and 1 Mb takes 0.45 s.
 - `grouped_delta_ci` indexed families with one pass over every row per family
   (`flatnonzero(codes == k)`), O(rows x families): 4,000 unclustered rows
   scanned 16 million elements, 10**6 rows would scan 10**12. One stable
