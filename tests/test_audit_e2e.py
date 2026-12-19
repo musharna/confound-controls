@@ -594,11 +594,6 @@ def test_format_battery_prints_a_battery_whose_spec_keys_are_not_strings():
     assert format_battery(results, anchor) == text
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="format_battery flags [IMBALANCED] at a fixed 0.1, not at the max_smd that accepted it",
-)
 def test_format_battery_does_not_flag_a_match_its_own_max_smd_accepted():
     df, prob = _shifted()
     anchor = _mann_whitney(df["label"], [prob[i] for i in df["id"]])

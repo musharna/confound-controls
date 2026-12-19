@@ -379,11 +379,6 @@ def test_a_nan_max_smd_is_refused_as_a_setting_not_blamed_on_the_match():
         evaluate_confound(df, probs, ["gc"], 0.75, max_smd=float("nan"), bootstrap_n=20)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="format_battery flags [IMBALANCED] against a hardcoded 0.1, so a match the "
-    "caller's max_smd=0.5 accepted is printed as imbalanced",
-)
 def test_format_battery_honours_the_configured_max_smd():
     df = _frame(IMBALANCED)
     probs = _perfect_probs(df)
