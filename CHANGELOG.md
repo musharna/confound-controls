@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- The benchmark's speed task (`bench/run.py`, `with_timeout`) aborted the
+  whole run with `EOFError` when a competitor died without answering (OOM
+  kill, segfault, `sys.exit`); it now records `died before reporting: killed
+  by SIGKILL` (or the exit code) for that tool and goes on. Its 60 s kill
+  stopped only the forked child, leaving the `Rscript` that MatchIt ran
+  running and its temporary directory (with the input CSV) on disk; Ctrl-C
+  left the child running and blocked exit until it ended; and a competitor
+  that answered but kept a thread alive held the run past its budget. Each
+  job now runs in its own process group with its own scratch directory; a
+  stop sends SIGTERM (so the job's own cleanup runs), then SIGKILL to the
+  group after 2 s, and the directory is removed in every case.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the

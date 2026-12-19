@@ -204,11 +204,6 @@ def test_run_matchit_matches_on_exactly_the_covariates_named():
 
 @needs_bench
 @needs_proc
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:735 with_timeout SIGKILLs only the forked child, so a "
-    "subprocess the job started (Rscript) survives the timeout as an orphan",
-)
 def test_with_timeout_leaves_no_subprocess_of_the_killed_job_running(tmp_path):
     bench = _bench()
     # Positive controls: a job that returns, and one that raises, are reported.
@@ -233,11 +228,6 @@ def test_with_timeout_leaves_no_subprocess_of_the_killed_job_running(tmp_path):
 @needs_bench
 @needs_matchit
 @needs_proc
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:735 with_timeout kills the forked child but not its Rscript, "
-    "which runs on and leaves run_matchit's temp dir (with in.csv) behind",
-)
 def test_with_timeout_on_matchit_kills_rscript_and_removes_its_temp_dir(tmp_path, monkeypatch):
     bench = _bench()
     tmp = tmp_path / "tmp"
