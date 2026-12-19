@@ -290,22 +290,14 @@ def test_paired_bootstraps_fuzzed_are_ordered_and_stable():
     assert (same.delta, same.lo, same.hi, same.verdict) == (0.0, 0.0, 0.0, cc.NO_EFFECT)
 
 
-_LEAKS_LEN = pytest.mark.xfail(
-    strict=True,
-    reason="a 0-d (scalar) score/label input leaks Python's 'len() of unsized object' "
-    "TypeError from the length check instead of a refusal",
-)
 # bootstrap_auroc (leaked IndexError) and grouped_delta_ci (leaked numpy's 0-d
 # nonzero ValueError) were found by this audit as strict xfails and fixed on
-# master; they stay as regression cases.
+# master; ablation_control and paired_delta_auroc (leaked "len() of unsized
+# object" from their length check) followed. They stay as regression cases.
 _ZERO_D = [
     pytest.param(cc.bootstrap_auroc, (1, 0.5), {}, id="bootstrap_auroc"),
-    pytest.param(
-        cc.ablation_control, (1, 0.5, 0.4), {}, id="ablation_control-len", marks=_LEAKS_LEN
-    ),
-    pytest.param(
-        cc.paired_delta_auroc, (1, 0.5, 0.4), {}, id="paired_delta_auroc-len", marks=_LEAKS_LEN
-    ),
+    pytest.param(cc.ablation_control, (1, 0.5, 0.4), {}, id="ablation_control-len"),
+    pytest.param(cc.paired_delta_auroc, (1, 0.5, 0.4), {}, id="paired_delta_auroc-len"),
     pytest.param(cc.grouped_delta_ci, (1.0, 0.5, 1), {"min_groups": 1}, id="grouped_delta_ci"),
 ]
 
@@ -332,11 +324,6 @@ _NON_FINITE = [
 ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUROC entry points do not check scores/labels are finite; scikit-learn's "
-    "'Input contains NaN' leaks without naming the argument (grouped_delta_ci refuses by name)",
-)
 @pytest.mark.parametrize(("fn", "args"), _NON_FINITE)
 def test_a_non_finite_score_or_label_is_refused_by_name(fn, args):
     finite = tuple(_P if i else _Y for i in range(len(args)))

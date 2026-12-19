@@ -251,7 +251,9 @@ def test_incremental_validity_refuses_a_missing_date_in_the_confounds():
     assert clean.verdict == cc.ADDS
     as_float = x_test.astype(float)
     as_float[3, 0] = np.nan
-    with pytest.raises(ValueError, match="Input X contains NaN"):
+    # Refused by incremental_validity by name; scikit-learn's own "Input X
+    # contains NaN" named no argument, and assume_finite=True turned it off.
+    with pytest.raises(ValueError, match="^X_test_confounds has NaN"):
         cc.incremental_validity(
             x_train.astype(float), as_float, f_train, f_test, y_train, y_test, n=200
         )

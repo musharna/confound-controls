@@ -44,7 +44,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ._checks import as_index, refuse_complex
+from ._checks import as_index, as_seed, refuse_complex
 
 
 def dinucleotide_counts(seq: str) -> dict:
@@ -368,6 +368,7 @@ def grouped_delta_ci(
     min_groups = as_index(min_groups, "min_groups")
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    seed = as_seed(seed)  # a float leaked numpy's cast error, which names no argument
     real = np.asarray(real, dtype=float)
     ko = np.asarray(ko, dtype=float)
     groups = np.asarray(groups)
