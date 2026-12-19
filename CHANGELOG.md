@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `sample_control_span` did not check `spans`. A real span written
+  `(end, start)`, as BLAST reports a reverse-strand hit, was clear of nearly
+  every start, so a control inside it came back `disjoint=True`; an empty
+  span `(s, s)` blocked a control straddling it; and a bare `(start, end)`
+  pair, `None` or BED strings leaked Python's own error, naming nothing, one
+  draw into the caller's PRNG, so a corrected retry was not the clean run.
+  `spans` is now read into `(start, end)` integer pairs with `start < end`
+  before anything is drawn, and anything else is refused by name
+  (`spans[0] is [20, 10), which is reversed; ...`). A negative `attempts` is
+  refused as `dinucleotide_shuffle` refuses one (`attempts must be 0 or more,
+  got -1`) instead of making one unreported fallback draw. Valid calls draw
+  exactly as before.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the

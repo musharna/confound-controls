@@ -542,11 +542,6 @@ def test_a_missing_group_label_is_refused_or_kept_as_one_group(groups):
     assert outcome.refused or outcome.value == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="sample_control_span never checks start < end, so a reversed span (15, 2) is "
-    "nearly invisible and a control inside [2, 15) is reported disjoint=True",
-)
 @pytest.mark.parametrize("kind", ["Random", "RandomState", "Generator"])
 def test_a_reversed_span_does_not_let_a_control_overlap_it(kind):
     def rng(seed):
