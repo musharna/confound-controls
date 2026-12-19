@@ -329,7 +329,7 @@ def test_a_deeply_nested_input_is_refused_by_its_dimension_count():
     # refusal names the dimension count rather than failing deeper in.
     with pytest.raises(ValueError) as info:
         _as_matrix(_nested(33), "pos")
-    assert str(info.value) == "expected a 2-D (n_samples, n_confounds) array, got 33-D"
+    assert str(info.value) == "pos: expected a 2-D (n_samples, n_confounds) array, got 33-D"
     with pytest.raises(ValueError) as info:
         match_negatives(_nested(33), ["a"], _nested(33))
     assert str(info.value) == "pos_vecs and neg_vecs must both be 2-D"

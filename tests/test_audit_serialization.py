@@ -214,12 +214,6 @@ def test_confound_result_yaml_round_trip():
         yaml.safe_dump({"ci": r.ci})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="BalanceReport stores a fresh float('nan') variance ratio for a 0/1 confound, "
-    "so a ConfoundResult != its own deterministic rerun or its pickle round trip",
-)
 def test_confound_result_with_a_binary_confound_equals_its_rerun_and_its_pickle():
     df, probs = _frame()
     # Positive control: a continuous confound -- the idiom the suite already relies

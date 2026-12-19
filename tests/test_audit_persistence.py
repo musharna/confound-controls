@@ -390,14 +390,6 @@ def test_a_result_with_only_continuous_confounds_equals_its_round_trip_and_its_r
     assert _evaluate(df, probs, ("gc",)) != continuous
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "balance_report stores float('nan') as the variance ratio of a 0/1 confound "
-        "(balance.py:247), so a ConfoundResult != its own pickle round trip or a rerun"
-    ),
-)
 def test_a_result_with_a_binary_confound_equals_its_own_pickle_round_trip(small):
     # A cache check "is the stored result the one this run computes?" says no
     # for the identical computation, whether stored by pickle or recomputed.

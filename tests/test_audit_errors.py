@@ -497,7 +497,7 @@ def test_standardized_mean_differences_names_the_reference_in_its_refusals():
 def test_standardized_mean_differences_refuses_a_3d_group():
     _refuses(
         ValueError,
-        "expected a 2-D (n_samples, n_confounds) array, got 3-D",
+        "pos: expected a 2-D (n_samples, n_confounds) array, got 3-D",
         cc.standardized_mean_differences,
         np.ones((2, 1, 1)),
         [[1.0]],
@@ -1538,12 +1538,6 @@ def test_propensity_logit_refuses_a_bad_shape_by_argument_name(pos, neg):
     _refuses_naming((ValueError,), ["pos_vecs"], cc.propensity_logit, pos, neg)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="balance's 2-D check says 'expected a 2-D ... array, got 3-D' without naming which of "
-    "pos/neg/matched_pos/matched_neg/reference was 3-D, though its caller passes the name",
-)
 def test_balance_report_names_the_group_that_is_not_2d():
     good = np.array([[0.0], [1.0]])
     assert cc.balance_report(good, good, good, good).smd_after == [0.0]

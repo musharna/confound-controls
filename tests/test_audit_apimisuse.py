@@ -273,13 +273,6 @@ _POS = np.arange(5.0).reshape(-1, 1)  # 0..4
 _NEG = np.arange(1.0, 6.0).reshape(-1, 1)  # 1..5
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="an array passed as `reference` is unpacked by rows: two rows give a "
-    "silent SMD of -inf, any other count leaks '_as_groups() takes 2 positional "
-    "arguments'",
-)
 @pytest.mark.parametrize(
     "reference",
     [np.array([[0.0], [1.0]]), _POS],
