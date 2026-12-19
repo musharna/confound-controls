@@ -190,12 +190,6 @@ def test_a_continuous_confound_is_matched_within_a_linear_neighbour_budget(monke
     assert sum(log) <= NEIGHBOUR_BUDGET, (sum(log), len(log))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="match_negatives restarts each positive's search at k=1 and doubles, so a "
-    "tied confound costs O(P**2) neighbour requests (matching.py:319-333)",
-)
 def test_a_tied_confound_is_matched_within_a_linear_neighbour_budget(monkeypatch):
     log: list = []
     monkeypatch.setattr(matching, "cKDTree", _counting_kdtree(log))

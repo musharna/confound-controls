@@ -120,9 +120,12 @@ def test_propensity_caliper_match_reproduces_matchit_pairs(lalonde):
     assert set(ours) == set(theirs)
     # lalonde has duplicated rows, so several controls share a logit exactly and
     # either is "the nearest". Every pair is MatchIt's, or a tie with MatchIt's.
+    # How many differ is tie order: 12 with equal controls taken first-listed
+    # first; under the KD-tree's own tie order it was 10 for these values as a
+    # DataFrame gives them and 6 for the same values in row-major order.
     logit_of = dict(zip(neg.id, neg_logit))
     differing = [t for t in theirs if ours[t] != theirs[t]]
-    assert len(differing) <= 10
+    assert len(differing) <= 12
     for t in differing:
         assert logit_of[ours[t]] == pytest.approx(logit_of[theirs[t]], abs=1e-9), t
     matched_pos = pos.iloc[result.matched_positions][COVARIATES]
