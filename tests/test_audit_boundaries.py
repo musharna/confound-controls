@@ -332,7 +332,9 @@ def test_balanced_is_inclusive_at_its_threshold():
     assert report(-0.1).balanced(0.1)
     assert not report(float(_UP(0.1, 1.0))).balanced(0.1)
     assert report(0.0).balanced(0.0)
-    with pytest.raises(ValueError, match=r"^m: matching did not balance 'x': \|SMD\| = 0\.100 "):
+    with pytest.raises(
+        ValueError, match=r"^m: matching did not balance 'x': \|SMD\| = 0\.10000000000000002 "
+    ):
         report(float(_UP(0.1, 1.0))).require_balanced(0.1, name="m")
 
 

@@ -608,7 +608,7 @@ def test_balanced_and_require_balanced_switch_at_the_same_point():
         with pytest.raises(ValueError) as e:
             at.require_balanced(below, name="gc")
         assert str(e.value).startswith(
-            "gc: matching did not balance 'gc': |SMD| = 0.125 after matching (was 0.750) exceeds "
+            "gc: matching did not balance 'gc': |SMD| = 0.125 after matching (was 0.500) exceeds "
         )
     # The worst column follows |SMD|, not the sign.
     assert _report([0.0625, -0.125]).worst_column == "len"

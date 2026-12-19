@@ -452,13 +452,6 @@ def test_a_tuple_seed_is_refused_or_reproducible_across_hash_seeds():
     assert len(set(outcomes.values())) == 1, outcomes
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "balance_report(columns=<set>) pins names in hash order onto columns read by "
-        "position, so which confound gets which SMD follows PYTHONHASHSEED"
-    ),
-)
 def test_balance_report_column_names_are_refused_or_reproducible_across_hash_seeds():
     # Positive control: with a list, every child labels every column with its
     # own SMD, the one computed on that column alone.

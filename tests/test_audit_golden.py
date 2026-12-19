@@ -123,11 +123,6 @@ def test_balance_report_table_from_hand_computed_groups():
     assert binary.format().splitlines()[1].endswith("        -")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BalanceReport.format sizes the name column to the names only, so with every "
-    "name shorter than 'confound' the header labels sit 6+ columns right of their numbers",
-)
 def test_balance_table_header_lines_up_when_every_name_is_shorter_than_confound():
     wide = _report(["log_basemean"], [2.01], [0.005], [1.017]).format().splitlines()
     # Positive control: with a name wider than the header word, each number
@@ -164,7 +159,7 @@ def test_require_balanced_message_is_pinned_whole():
         report.require_balanced(0.25, name="joint")
     assert str(e.value) == (
         "joint: matching did not balance 'len': |SMD| = 0.300 after matching "
-        "(was 1.500) exceeds 0.25. The matched set is still confounded, so a "
+        "(was 0.200) exceeds 0.25. The matched set is still confounded, so a "
         "classifier that separates it has not been shown to be robust to this "
         "confound. Pass caliper=... to drop positives with no close negative "
         "(try 0.2), supply a larger negative pool, or pass max_smd=None to "
@@ -175,11 +170,6 @@ def test_require_balanced_message_is_pinned_whole():
     assert report.require_balanced(0.3) is report
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="require_balanced rounds |SMD| to 3 places, so 0.1004 is refused as "
-    "'|SMD| = 0.100 ... exceeds 0.1', a message that contradicts itself",
-)
 def test_require_balanced_never_prints_a_value_that_reads_as_within_the_threshold():
     def printed_smd(smd_after):
         with pytest.raises(ValueError) as e:
