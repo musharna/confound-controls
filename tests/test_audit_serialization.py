@@ -236,13 +236,6 @@ def test_confound_result_with_a_binary_confound_equals_its_rerun_and_its_pickle(
     assert pickle.loads(pickle.dumps(r1)) == r1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="recovery() returns the anchor's numpy scalar type: a float32 anchor gives a "
-    "float32 ConfoundResult.recovery (float32 maths, json.dumps TypeError), a float64 "
-    "one an np.float64 that yaml.safe_dump refuses",
-)
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 def test_recovery_is_a_python_float_when_the_anchor_is_read_back_from_npz(dtype, tmp_path):
     df, probs = _frame()
@@ -459,12 +452,6 @@ def test_grouped_delta_ci_with_a_missing_text_group_label():
     _refused_by_name_or_every_row_kept(back["real"], back["ko"], back["family"].to_numpy())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="AurocCI/GroupedDelta: SQLite stores NaN as NULL, and the None read back leaks "
-    "numpy's 'ufunc isfinite not supported' TypeError instead of the named refusal",
-)
 @pytest.mark.parametrize("cls", [cc.AurocCI, cc.GroupedDelta])
 def test_an_interval_row_read_back_from_sqlite_with_a_nan(cls):
     extra = (6,) if cls is cc.GroupedDelta else ()
