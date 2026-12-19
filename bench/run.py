@@ -156,15 +156,46 @@ def availability() -> dict:
                 warnings.simplefilter("ignore")
                 importlib.import_module(mod)
             out[mod.split(".")[0]] = None
-        except ImportError as exc:  # reported as the reason the tool was not run
+        # Any exception, not only ImportError: an installed package can fail on
+        # import with anything (a C extension built against another numpy raises
+        # ValueError). Reported as the reason the tool was not run.
+        except Exception as exc:  # noqa: BLE001 - an import may raise anything; each is reported
             out[mod.split(".")[0]] = f"import failed: {type(exc).__name__}: {exc}"
     out["MatchIt"] = None if r_version() else "Rscript or the MatchIt R package not found"
     out["mlconfound"] = (
-        None
+        mlconfound_import_error()
         if MLCONFOUND_PY.exists()
         else f"{MLCONFOUND_PY.relative_to(ROOT)} not found; run bench/setup.sh"
     )
     return out
+
+
+# What mlconfound_worker.py imports, run in the interpreter it runs in.
+_MLCONFOUND_PROBE = (
+    "import warnings; warnings.simplefilter('ignore'); "
+    "from mlconfound.stats import partial_confound_test; "
+    "from importlib import metadata; metadata.version('mlconfound')"
+)
+
+
+def mlconfound_import_error() -> str | None:
+    """None if MLCONFOUND_PY can import what the worker needs; else why it cannot.
+
+    The interpreter existing is not enough: bench/setup.sh creates the venv
+    before installing into it, so a failed install leaves one without mlconfound."""
+    try:
+        res = subprocess.run(  # nosec B603 - argv built from repo paths and no shell
+            [str(MLCONFOUND_PY), "-I", "-c", _MLCONFOUND_PROBE],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:  # exists but cannot be executed
+        return f"cannot run {MLCONFOUND_PY.name}: {type(exc).__name__}: {exc}; run bench/setup.sh"
+    if res.returncode == 0:
+        return None
+    last = (res.stderr.strip().splitlines() or [f"exit status {res.returncode}"])[-1]
+    return f"import failed: {last}; run bench/setup.sh"
 
 
 MLCONFOUND_PY = BENCH / ".venv-mlconfound" / "bin" / "python"
@@ -209,9 +240,9 @@ def run_matchit(df, treat, covs, caliper, distance="glm"):
                 str(infile),
                 prefix,
                 treat,
-                ",".join(covs),
                 "none" if caliper is None else str(caliper),
                 distance,
+                *covs,  # one argument each: a name may hold any character, ',' included
             ],
             capture_output=True,
             text=True,
@@ -589,7 +620,8 @@ def task_lalonde(avail):
 
 
 def read_fasta(path: Path) -> str:
-    lines = path.read_text().splitlines()
+    # utf-8-sig: a byte order mark (Windows editors write one) is not part of line 1.
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
     return "".join(x.strip().upper() for x in lines if not x.startswith(">"))
 
 
@@ -1018,9 +1050,20 @@ def update_doc(md: str) -> None:
     doc.write_text(f"{head}{BEGIN}\n{md}\n{END}{tail}")
 
 
+def seed_count(text: str) -> int:
+    """argparse type for --seeds: an int of at least 1 (0 seeds has no first or last seed)."""
+    try:
+        n = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--seeds", type=int, default=10, help="seeds per classifier scenario")
+    ap.add_argument("--seeds", type=seed_count, default=10, help="seeds per classifier scenario")
     ap.add_argument("--shuffle-seeds", type=int, default=200)
     ap.add_argument("--uniform-draws", type=int, default=20000)
     ap.add_argument("--budget", type=float, default=60.0, help="seconds before a size is skipped")
