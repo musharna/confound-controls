@@ -201,12 +201,6 @@ def test_labels_given_as_an_iterator_are_refused_naming_y(entry):
 # AurocCI
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="AurocCI accepts an interval outside [0, 1] (an AUROC in percent), "
-    "which recovery() refuses",
-)
 def test_an_auroc_interval_in_percent_is_refused_at_construction():
     # Positive control: the ends of the AUROC range are AUROCs.
     assert AurocCI(1.0, 0.95, 1.0).excludes_chance is True

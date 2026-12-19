@@ -315,15 +315,15 @@ def test_recovery_and_verdict_refuse_an_auroc_in_percent():
         cc.recovery(0.75, 62.9)
     assert str(anchor.value) == "anchor " + _NOT_AN_AUROC.format(62.9)
     with pytest.raises(ValueError) as point:
-        cc.verdict(cc.AurocCI(50.0, 45.0, 55.0), 0.629)
+        cc.recovery(50.0, 0.629)
     assert str(point.value) == "auroc " + _NOT_AN_AUROC.format(50.0)
+    # The percent interval itself no longer constructs, so verdict never sees
+    # it: AurocCI refuses it by name (test below, once a strict xfail).
+    with pytest.raises(ValueError) as interval:
+        cc.verdict(cc.AurocCI(50.0, 45.0, 55.0), 0.629)
+    assert str(interval.value).startswith("AurocCI holds AUROCs, so point, lo and hi must lie in")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AurocCI checks only finite and lo <= hi, so AurocCI(50, 45, 55) constructs and "
-    "its excludes_chance is True for a chance-level interval given in percent",
-)
 def test_an_auroc_interval_outside_0_1_is_refused_at_construction():
     assert cc.AurocCI(0.50, 0.45, 0.55).excludes_chance is False  # positive control
     with pytest.raises(ValueError, match="AurocCI"):

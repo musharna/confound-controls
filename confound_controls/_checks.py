@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import operator
 
 import numpy as np
@@ -45,6 +46,34 @@ def require_threshold(value, name: str):
             f"decide every result the same way without saying so"
         )
     return value
+
+
+def is_finite_number(value) -> bool:
+    """True if `value` is a finite real number; False otherwise, never an error.
+
+    For the invariants of the interval types. They asked
+    `np.isfinite([point, lo, hi])`, which is undefined for anything that is not
+    a number: a `None` -- the NULL SQLite stores for a NaN, read back -- leaked
+    numpy's "ufunc 'isfinite' not supported" TypeError instead of the
+    interval's own refusal. A value that is not a number is not a finite one.
+    """
+    try:
+        return math.isfinite(value)
+    except TypeError:
+        return False
+
+
+def restore_and_check(obj, state) -> None:
+    """Restore a pickled frozen dataclass's fields, then run its invariant.
+
+    `pickle.loads` does not call `__init__`, so an invariant kept only in
+    `__post_init__` never saw a pickle written before it existed: a swapped
+    interval loaded as if valid, and `verdict` called it INVERTED. A class
+    whose `__setstate__` calls this is checked on load as on construction.
+    """
+    for name, value in state.items():
+        object.__setattr__(obj, name, value)
+    obj.__post_init__()
 
 
 def refuse_complex(values, name: str) -> None:
