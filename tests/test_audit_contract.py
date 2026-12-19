@@ -715,28 +715,13 @@ def _grouped_fixture():
 _FAMILIES = ["f0", "f0", "f1", "f1", "f2", "f2", "f3", "f3", "f4", "f4"]
 
 
-_MISSING_LABEL_IN_STR_IDS = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="grouped_delta_ci leaks np.unique's sort TypeError on NaN/None among str group ids",
-)
-
-
 @pytest.mark.parametrize(
     "groups",
     [
         # Fixed on master: a float NaN label is now one group, as a real label is.
         pytest.param(np.r_[np.repeat(np.arange(5.0), 2), np.nan, np.nan], id="float-nan"),
-        pytest.param(
-            pd.Series([*_FAMILIES, np.nan, np.nan]).to_numpy(),
-            id="pandas-object-nan",
-            marks=_MISSING_LABEL_IN_STR_IDS,
-        ),
-        pytest.param(
-            np.array([*_FAMILIES, None, None], dtype=object),
-            id="object-none",
-            marks=_MISSING_LABEL_IN_STR_IDS,
-        ),
+        pytest.param(pd.Series([*_FAMILIES, np.nan, np.nan]).to_numpy(), id="pandas-object-nan"),
+        pytest.param(np.array([*_FAMILIES, None, None], dtype=object), id="object-none"),
     ],
 )
 def test_grouped_delta_ci_answers_for_a_missing_group_label(groups):

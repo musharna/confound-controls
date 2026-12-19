@@ -47,7 +47,18 @@ import numpy as np
 from ._checks import as_index, refuse_complex
 
 
+def _require_str(seq, why: str) -> None:
+    """Refuse a `seq` that is not a str, saying why the caller needs one."""
+    if not isinstance(seq, str):
+        raise TypeError(f"seq must be a str, got {type(seq).__name__}; {why}")
+
+
 def dinucleotide_counts(seq: str) -> dict:
+    # Only dinucleotide_shuffle refused a non-str seq (#16), but the counts it
+    # checks itself against are keyed by the same two-character slices: a list
+    # or array slice is unhashable and leaked Python's own TypeError, and a
+    # tuple or bytes came back keyed by tuples or bytes. One refusal for both.
+    _require_str(seq, "dinucleotides are counted as its two-character str slices")
     c: dict = defaultdict(int)
     for i in range(len(seq) - 1):
         c[seq[i : i + 2]] += 1
@@ -131,11 +142,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
     # which require_changed() blamed on the sequence; a list, array or bytes
     # raised an unrelated TypeError mid-shuffle, or came back unchanged when
     # every draw was rejected (#16). Refuse anything else first.
-    if not isinstance(seq, str):
-        raise TypeError(
-            f"seq must be a str, got {type(seq).__name__}; "
-            f"the shuffle is assembled and returned as a str"
-        )
+    _require_str(seq, "the shuffle is assembled and returned as a str")
     attempts = as_index(attempts, "attempts")
     # range() of a negative budget is empty, so nothing was tried and the
     # result reported attempts=-1, which require_changed() blamed on the seq.
@@ -339,6 +346,39 @@ class GroupedDelta:
         return self.lo > 0 or self.hi < 0
 
 
+def _family_codes(labels: np.ndarray) -> tuple[np.ndarray, int]:
+    """Each 1-D label's family as a code in range(k), and k, in np.unique's order.
+
+    np.unique sorts, and a missing label in an object array -- None, or the NaN
+    pandas reads from an empty text cell -- cannot be ordered against a str or
+    an int, so it leaked numpy's "'<' not supported" TypeError. In a float
+    array np.unique already gathers every NaN into one family, sorted last;
+    a missing label in an object array is now that same one family, last, so
+    `[0, 0, 1, None]` resamples exactly as `[0, 0, 1, 2]` does.
+    """
+    if labels.dtype != object:
+        uniq, codes = np.unique(labels, return_inverse=True)
+        return codes, len(uniq)
+    missing = np.fromiter((g is None or _is_nan(g) for g in labels), dtype=bool, count=labels.size)
+    uniq, present = np.unique(labels[~missing], return_inverse=True)
+    codes = np.full(labels.size, len(uniq), dtype=np.intp)
+    codes[~missing] = present
+    return codes, len(uniq) + int(missing.any())
+
+
+def _mean(x: np.ndarray, peak: float) -> float:
+    """`x.mean()` for finite `x` whose largest magnitude is `peak`, without overflow.
+
+    numpy divides a SUM by the count, so ten finite deltas of 1e308 summed to
+    inf and GroupedDelta refused the result as non-finite. Scaling by a power
+    of two is exact, so the mean is taken where the sum cannot overflow: at
+    scale 2**0, i.e. unchanged to the bit, whenever `x.size` values of `peak`
+    fit in a float, and otherwise with `peak` scaled below 1.
+    """
+    shift = int(np.frexp(peak)[1]) if peak > np.finfo(float).max / x.size else 0
+    return float(np.ldexp(np.ldexp(x, -shift).mean(), shift))
+
+
 def grouped_delta_ci(
     real, ko, groups, n: int = 2000, seed: int = 42, min_groups: int = 5
 ) -> GroupedDelta:
@@ -353,7 +393,8 @@ def grouped_delta_ci(
 
     `real`, `ko` and `groups` share one shape, of any dimension, and each
     element is one observation; families are the labels as `np.unique` tells
-    them apart, so every NaN label is one family.
+    them apart, so every NaN label is one family; so is every missing label
+    (None or NaN) among str or int labels, which np.unique cannot sort.
     """
     # The float casts below keep only the real part of complex scores, and numpy
     # merely warns, so the interval described numbers the caller never passed.
@@ -391,14 +432,15 @@ def grouped_delta_ci(
     # KeyError, a 2-D input was resampled by ROW index, and a 0-d one leaked
     # numpy's nonzero error. The family codes now come from np.unique itself.
     d = (real - ko).ravel()
-    uniq, codes = np.unique(groups.ravel(), return_inverse=True)
-    if len(uniq) < min_groups:
+    codes, n_families = _family_codes(groups.ravel())
+    if n_families < min_groups:
         raise ValueError(
-            f"only {len(uniq)} distinct group(s); a cluster bootstrap resamples "
-            f"groups, so the interval would be drawn from at most {len(uniq)} "
+            f"only {n_families} distinct group(s); a cluster bootstrap resamples "
+            f"groups, so the interval would be drawn from at most {n_families} "
             f"distinct values. Pass min_groups=1 to override if you know what "
             f"that interval means."
         )
+    peak = float(np.max(np.abs(d)))
 
     rng = np.random.RandomState(seed)
     # One stable sort of the codes lists every family's rows in O(n log n).
@@ -407,18 +449,18 @@ def grouped_delta_ci(
     # rows. Stable, so each family's rows stay in ascending order and every
     # resample concatenates exactly the rows, in exactly the order, it did.
     order = np.argsort(codes, kind="stable")
-    # Every code in range(len(uniq)) occurs, so bincount has one count per
+    # Every code in range(n_families) occurs, so bincount has one count per
     # family; [:-1] drops the end offset, so there is one slice per family.
     rows_of = np.split(order, np.cumsum(np.bincount(codes))[:-1])
     stats = []
     for _ in range(n):
         # choice(k, k) draws the same indices choice(uniq, k) did, so every
         # interval on 1-D labels is unchanged to the bit.
-        ks = rng.choice(len(uniq), len(uniq), replace=True)
+        ks = rng.choice(n_families, n_families, replace=True)
         idx = np.concatenate([rows_of[k] for k in ks])
-        stats.append(float(d[idx].mean()))
+        stats.append(_mean(d[idx], peak))
     lo, hi = np.percentile(stats, [2.5, 97.5])
-    return GroupedDelta(float(d.mean()), float(lo), float(hi), len(uniq))
+    return GroupedDelta(_mean(d, peak), float(lo), float(hi), n_families)
 
 
 CONFIRMED = "confirmed"
