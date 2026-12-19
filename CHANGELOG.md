@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `format_battery` flagged `[IMBALANCED]` at a fixed |SMD| of 0.1, whatever
+  `max_smd` the match was accepted at, so a result `evaluate_confound` (or
+  `run_battery`) accepted at `max_smd=0.2` printed as imbalanced beside its
+  own passing gate. A result now carries the bar it was accepted at
+  (`result.smd_threshold`, an init-only argument, not a dataclass field), and
+  `format_battery` flags against that. With `max_smd=None`, and on a result
+  built by hand, the bar is 0.1 as before. The result's fields, equality and
+  `asdict` record are unchanged.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the

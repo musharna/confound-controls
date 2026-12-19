@@ -234,11 +234,6 @@ def _caliper_free_frame():
     return df, probs, -0.3 / sd, -2.65 / sd
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="format_battery flags IMBALANCED at a fixed 0.1, ignoring the max_smd the "
-    "caller passed, so a result evaluate_confound accepted at max_smd=0.2 prints as imbalanced",
-)
 def test_imbalanced_flag_follows_the_max_smd_the_result_was_accepted_at():
     df, probs, smd_after, smd_before = _caliper_free_frame()
     # Positive control: at the default max_smd=0.1 the gate refuses this match,
