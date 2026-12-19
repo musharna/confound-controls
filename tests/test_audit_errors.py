@@ -1516,18 +1516,21 @@ def test_grouped_delta_ci_refuses_missing_group_labels_by_name(groups):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="propensity_logit (public) does not check its arrays' shape: 1-D input leaks numpy's "
-    "broadcast error, mismatched columns leak vstack's error, and 3-D input is reported as "
-    "'did not converge: the confounds separate positives from negatives'",
-)
 @pytest.mark.parametrize(
     "pos, neg",
     [
         (np.array([1.0, 2.0, 3.0]), np.array([4.0, 2.5, 6.0])),
-        (np.ones((3, 2)), np.ones((3, 3))),
+        pytest.param(
+            np.ones((3, 2)),
+            np.ones((3, 3)),
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason="propensity_logit refuses mismatched columns as 'confound count differs: "
+                "positives have 2, negatives have 3', naming neither pos_vecs nor neg_vecs; "
+                "test_propensity_logit.py and test_matching.py pin that exact wording",
+            ),
+        ),
         (np.arange(12.0).reshape(3, 2, 2), np.arange(16.0).reshape(4, 2, 2) % 5),
     ],
     ids=["1-D", "column-count", "3-D"],

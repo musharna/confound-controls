@@ -352,13 +352,6 @@ def test_an_exhausted_pool_is_reported_as_one_by_its_whole_message():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "MatchResult.require_complete says 'the negative pool ran out' when a caliper, "
-        "not the pool, left positives unmatched"
-    ),
-)
 def test_a_caliper_incomplete_match_does_not_blame_the_pool():
     # Positive control: a real exhaustion is still diagnosed as one.
     with pytest.raises(ValueError, match="the negative pool ran out"):
