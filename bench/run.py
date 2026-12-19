@@ -681,17 +681,21 @@ def task_shuffle(avail, n_seeds, n_uniform):
         "0, 1, 2, ...": range(n_uniform),
         f"0, {stride}, {2 * stride}, ...": range(0, n_uniform * stride, stride),
     }
+    # confound-controls redraws a walk that rebuilds the input while another
+    # walk exists, so the input is not among the outputs it should draw.
+    targets = {"confound-controls": sorted(set(space) - {useq})}
     for (tname, fn), (sname, seeds) in itertools.product(tools.items(), seedings.items()):
+        target = targets.get(tname, sorted(space))
         draws = Counter(fn(useq, s)[0] for s in seeds)
-        invalid = sum(n for s, n in draws.items() if s not in space)
-        obs = np.array([draws.get(s, 0) for s in sorted(space)])
+        invalid = sum(n for s, n in draws.items() if s not in target)
+        obs = np.array([draws.get(s, 0) for s in target])
         chi = sstats.chisquare(obs)
         uni.append(
             {
                 "tool": tname,
                 "sequence": useq,
                 "seeds": sname,
-                "valid_outputs": len(space),
+                "valid_outputs": len(target),
                 "draws": n_uniform,
                 "outputs_outside_valid_set": invalid,
                 "valid_outputs_seen": int((obs > 0).sum()),

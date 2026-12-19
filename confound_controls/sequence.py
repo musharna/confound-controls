@@ -36,11 +36,14 @@ unchanged, including the determinism fix its author found the hard way -- see
 
 from __future__ import annotations
 
+import math
 import numbers
 import operator
 import random
+import sys
 from collections import defaultdict
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 
@@ -81,6 +84,33 @@ def _connected_to_last(last, last_edges, verts) -> bool:
     return all(intree[v] for v in verts)
 
 
+def _is_the_only_walk(graph, last, last_edges, verts) -> bool:
+    """True when no draw can walk any path but the one `last_edges` gave.
+
+    A walk is fixed by two draws: each base's last exit (a tree into `last`,
+    `last_edges`) and the order of its other exits. Different draws of either,
+    told apart by base, walk different strings. So the walk is the only one
+    when (1) no base has two different exits left to order, and (2) no other
+    last-exit tree exists. Any two such trees are joined by a chain that
+    changes one base's last exit at a time, each step still a tree, so (2)
+    holds when no single change is one. Moving v's last exit to w keeps a
+    tree exactly when w's path to `last` does not pass through v.
+    """
+    for v in verts:
+        exits = set(graph[v])
+        if v in last_edges and graph[v].count(last_edges[v]) == 1:
+            exits.discard(last_edges[v])  # its one copy leaves last
+        if len(exits) > 1:
+            return False
+    for v, chosen in last_edges.items():
+        for w in set(graph[v]) - {chosen}:
+            while w not in (v, last):
+                w = last_edges[w]
+            if w == last:
+                return False
+    return True
+
+
 @dataclass(frozen=True)
 class ShuffleResult:
     """A shuffle attempt, and whether it actually changed anything.
@@ -113,6 +143,45 @@ def _is_nan(x) -> bool:
         return bool(x != x)  # noqa: PLR0124 - NaN is the value unequal to itself
     except ArithmeticError:  # decimal's signaling NaN refuses even to compare
         return True
+
+
+# The seed types random.Random seeds by value, on every Python this supports.
+_SEEDED_BY_VALUE = (type(None), int, float, str, bytes, bytearray)
+
+
+def _by_value(seed):
+    """`seed` as random.Random seeds it by value, never by `hash()`.
+
+    Python 3.11+ refuses any seed outside `_SEEDED_BY_VALUE` with its own
+    TypeError. Python 3.10 took any hashable and seeded it by `hash()`, with a
+    DeprecationWarning: a tuple seed then followed PYTHONHASHSEED from one
+    process to the next, and `np.int64(-1)`, whose hash is -2, shuffled unlike
+    -1. There a numpy integer is the int it equals (#44), and anything else is
+    refused as 3.11+ refuses it.
+    """
+    if isinstance(seed, _SEEDED_BY_VALUE) or sys.version_info >= (3, 11):
+        return seed
+    if isinstance(seed, numbers.Integral):
+        return operator.index(seed)
+    raise TypeError(
+        "The only supported seed types are:\nNone, int, float, str, bytes, and bytearray."
+    )
+
+
+def _retry_prng(base, attempt: int) -> random.Random:
+    """The PRNG of retry `attempt` (1, 2, ...): `base + 7919 * attempt`, exactly.
+
+    A float seed is held as the exact Fraction of its value: in float
+    arithmetic the sum rounded back to the seed once 7919 * attempt fell under
+    half its spacing (from about 2**66), so every retry replayed the first
+    attempt. random.Random seeds a float by its hash cast to an unsigned 64-bit
+    int, and a Fraction hashes as the float of equal value does, so wherever
+    the float sum was exact this is the PRNG it built.
+    """
+    seed = base + 7919 * attempt
+    if isinstance(seed, Fraction):
+        seed = hash(seed) % 2**64
+    return random.Random(seed)
 
 
 def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResult:
@@ -153,19 +222,20 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
     if len(seq) < 3:
         return ShuffleResult(seq, False, 0)
 
+    seed = _by_value(seed)
     rng = random.Random(seed)
     # Each failed attempt reseeds from `base + 7919 * k`, the source's rule. It
     # added to the seed itself, so a str, bytes, bytearray or None seed, which
     # random.Random takes, passed the first attempt and broke the first retry
     # with Python's own TypeError. Such a seed is made a number once, here, by
-    # random.Random itself; a number seed is used as it is, so it shuffles
-    # exactly as before. That includes a numpy integer, which Python 3.10's
-    # random.Random takes (review, #44); it is added to as a Python int, since
-    # in its own type `np.uint8(3) + 7919` overflows.
-    if isinstance(seed, numbers.Integral):
-        base = operator.index(seed)
-    elif isinstance(seed, numbers.Number):
+    # random.Random itself, and so is an infinite one, which absorbed the
+    # 7919 * k and replayed attempt 1 on every retry. An int is added to as it
+    # is and a finite float exactly (_retry_prng), so both shuffle exactly as
+    # before wherever the sum was exact.
+    if isinstance(seed, int):
         base = seed
+    elif isinstance(seed, float) and math.isfinite(seed):
+        base = Fraction(seed)
     else:
         base = random.Random(seed).getrandbits(64)
     last = seq[-1]
@@ -185,7 +255,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
                 break
             last_edges[v] = rng.choice(graph[v])
         if not ok or not _connected_to_last(last, last_edges, verts):
-            rng = random.Random(base + 7919 * (attempt + 1))
+            rng = _retry_prng(base, attempt + 1)
             continue
 
         edges = {v: list(succ) for v, succ in graph.items()}
@@ -196,6 +266,11 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
         for v, succ_edges in edges.items():
             if v not in last_edges:
                 rng.shuffle(succ_edges)
+        # The walk takes each list front to back. It took them with pop(0),
+        # which moves every successor left behind: O(len**2 / |alphabet|).
+        # Reversed once, the same order comes off the end, moving nothing.
+        for succ_edges in edges.values():
+            succ_edges.reverse()
 
         result = [seq[0]]
         cur = seq[0]
@@ -203,18 +278,27 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
             if not edges.get(cur):
                 ok = False
                 break
-            nxt = edges[cur].pop(0)
+            nxt = edges[cur].pop()
             result.append(nxt)
             cur = nxt
         out = "".join(result)
-        if ok and dinucleotide_counts(out) == dinucleotide_counts(seq):
+        # A walk that rebuilt the input is a failed attempt while another draw
+        # could walk elsewhere: it used to end the loop with attempts unspent,
+        # so a span the next seed reshuffles came back changed=False and was
+        # blamed on the sequence.
+        if (
+            ok
+            and dinucleotide_counts(out) == dinucleotide_counts(seq)
+            and (out != seq or _is_the_only_walk(graph, last, last_edges, verts))
+        ):
             return ShuffleResult(out, out != seq, attempt + 1)
-        rng = random.Random(base + 7919 * (attempt + 1))
+        rng = _retry_prng(base, attempt + 1)
 
     # The source returned `seq` here silently. It is still the only
     # count-preserving answer available -- but it is reported, not disguised.
     #
-    # Reached whenever every attempt fails the connectivity check. That is NOT
+    # Reached whenever every attempt fails the connectivity check or walks back
+    # to the input itself. That is NOT
     # rare: when the final base occurs once, the one edge into it must be drawn
     # as its predecessor's last edge, about 1 time in out-degree. "ACG"*40 + "T"
     # lands here for ~3 seeds in 10 (tests/test_sequence.py pins one). A shorter
