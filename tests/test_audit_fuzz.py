@@ -95,8 +95,10 @@ def test_the_refusal_classifier_tells_a_package_raise_from_a_leaked_error():
         _assert_refused(operator.getitem, (), 0)
     with pytest.raises(AssertionError, match="accepted and returned 1.5"):
         _assert_refused(cc.recovery, 0.8, 0.7)
-    with pytest.raises(TypeError, match="unhashable"):  # Python's own, via sequence.py
-        _call(cc.dinucleotide_counts, [["A"], ["C"], ["G"]])
+    # Python's own, via sequence.py. This was dinucleotide_counts of a list,
+    # until it refused a non-str seq; a private helper has no refusal to grow.
+    with pytest.raises(TypeError, match="not iterable"):
+        _call(cc.sequence._vertices, 5)
 
 
 # --- sequences: dinucleotide_counts / dinucleotide_shuffle / knockout_span -----
@@ -172,11 +174,6 @@ def test_a_knockout_of_a_fuzzed_span_changes_only_that_span():
     assert cc.knockout_span("TTTTACAGATTTT", 4, 9, 0) == cc.ShuffleResult("TTTTAGACATTTT", True, 1)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_counts leaks Python's 'unhashable type' TypeError for a "
-    "list or ndarray sequence instead of refusing non-str as dinucleotide_shuffle does",
-)
 @pytest.mark.parametrize("make", [list, lambda s: np.array(list(s))], ids=["list", "ndarray"])
 def test_dinucleotide_counts_refuses_a_non_str_sequence(make):
     assert cc.dinucleotide_counts("ACGT") == {"AC": 1, "CG": 1, "GT": 1}  # positive control

@@ -520,15 +520,7 @@ def test_the_resample_refusal_counts_each_class_whatever_its_label(call, prefix)
     "groups",
     [
         pytest.param(np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, np.nan, np.nan]), id="nan"),
-        pytest.param(
-            np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, None, None], dtype=object),
-            id="None",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="a None group label beside ints reaches np.unique's sort and leaks "
-                "numpy's TypeError; a NaN label is kept as one family since #46",
-            ),
-        ),
+        pytest.param(np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, None, None], dtype=object), id="None"),
     ],
 )
 def test_a_missing_group_label_is_refused_or_kept_as_one_group(groups):

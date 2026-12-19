@@ -359,16 +359,7 @@ _LABELLED = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 99, 99], dtype=object)
     [
         # Fixed by #46: a NaN label is one family.
         pytest.param(np.nan, id="nan"),
-        pytest.param(
-            None,
-            id="None",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=TypeError,
-                reason="a None group label leaks np.unique's \"'<' not supported "
-                "between instances of 'NoneType' and 'int'\"",
-            ),
-        ),
+        pytest.param(None, id="None"),
     ],
 )
 def test_a_missing_group_label_is_refused_or_counted_as_one_group(missing):

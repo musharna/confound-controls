@@ -311,11 +311,6 @@ def test_a_permutation_is_a_change_at_any_scale():
 # --- sequence.py: grouped_delta_ci ----------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="grouped_delta_ci: d.mean() overflows for finite deltas near float max and the result is refused as non-finite",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_grouped_delta_of_finite_scores_near_float_max_is_finite():
     groups = np.arange(10)
