@@ -22,7 +22,14 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from ._checks import as_index, require_threshold
+from ._checks import (
+    as_index,
+    as_seed,
+    binary_classes,
+    one_per_sample,
+    require_finite,
+    require_threshold,
+)
 
 # Verdict vocabulary. `INCONCLUSIVE` has no counterpart in the source, which
 # had no way to say "this interval is too wide to decide" and folded those
@@ -65,23 +72,21 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
     raises rather than returning a confident-looking number computed from a
     handful of replicates.
     """
-    y = np.asarray(y)
-    p = np.asarray(p)
     # A scalar reached `.shape[0]` on a 0-d array and leaked a bare
     # "IndexError: tuple index out of range", naming neither argument.
-    for name, arr in (("y", y), ("p", p)):
-        if arr.ndim == 0:
-            raise TypeError(
-                f"{name} must be a sequence with one entry per sample, got a scalar {arr.item()!r}"
-            )
+    y = one_per_sample(y, "y")
+    p = one_per_sample(p, "p")
     if y.shape[0] != p.shape[0]:
         raise ValueError(f"y has {y.shape[0]} entries, p has {p.shape[0]}")
-    classes = np.unique(y)
-    if len(classes) < 2:
-        raise ValueError("AUROC needs both classes present in y")
+    # Checked here, not left to scikit-learn, whose check
+    # sklearn.set_config(assume_finite=True) turns off process-wide.
+    require_finite(y, "y")
+    require_finite(p, "p")
+    neg, pos = binary_classes(y)
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    seed = as_seed(seed)
 
     point = roc_auc_score(y, p)
     rng = np.random.RandomState(seed)
@@ -97,10 +102,9 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
     # a run whose only resample missed a class then took percentiles of an
     # empty list and leaked IndexError. For odd n it also accepted 4 of 9.
     if 2 * len(stats) < n:
-        # roc_auc_score accepted y above, so it holds exactly two labels, and
-        # it scores the larger as positive. Counting `y == 1` and `y == 0`
-        # said n_neg=0 on {-1, 1} labels and swapped the classes on {1, 2}.
-        neg, pos = classes
+        # binary_classes gave the two labels, the larger (roc_auc_score's
+        # positive) last. Counting `y == 1` and `y == 0` said n_neg=0 on
+        # {-1, 1} labels and swapped the classes on {1, 2}.
         raise ValueError(
             f"only {len(stats)} of {n} bootstrap resamples contained both "
             f"classes; the interval would be built from too few replicates to "

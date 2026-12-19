@@ -449,26 +449,16 @@ _THREE_CLASSES = np.array([0, 1, 2] * 10)
 _SCORES = np.linspace(0.0, 1.0, 30)
 
 
-_THREE_CLASS_LEAK = pytest.mark.xfail(
-    strict=True,
-    reason="a y with three classes passes 'both classes present' and leaks scikit-learn's "
-    "ValueError \"multi_class must be in ('ovo', 'ovr')\"; paired_delta_auroc refuses it "
-    "since #50/#51, this sibling does not",
-)
-
-
 @pytest.mark.parametrize(
     "call",
     [
         pytest.param(
             lambda y: cc.bootstrap_auroc(y, _SCORES, n=20),
             id="bootstrap_auroc",
-            marks=_THREE_CLASS_LEAK,
         ),
         pytest.param(
             lambda y: cc.ablation_control(y, _SCORES, _SCORES[::-1], n=20),
             id="ablation_control",
-            marks=_THREE_CLASS_LEAK,
         ),
         pytest.param(
             lambda y: cc.paired_delta_auroc(y, _SCORES, _SCORES[::-1], n=20),
