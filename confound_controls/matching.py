@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
-from ._checks import refuse_complex
+from ._checks import as_float, refuse_complex
 
 
 @dataclass(frozen=True)
@@ -218,8 +218,8 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     # an imaginary part that separated the classes went unseen.
     refuse_complex(pos_vecs, "pos_vecs")
     refuse_complex(neg_vecs, "neg_vecs")
-    pos_vecs = np.asarray(pos_vecs, dtype=float)
-    neg_vecs = np.asarray(neg_vecs, dtype=float)
+    pos_vecs = as_float(pos_vecs, "pos_vecs")
+    neg_vecs = as_float(neg_vecs, "neg_vecs")
     _require_finite(pos_vecs, neg_vecs)
     # Only 2-D groups are compared: input of any other dimension has always
     # gone straight to np.vstack, and some of it fits (a 3-D array is fitted
@@ -296,8 +296,8 @@ def match_negatives(
     refuse_complex(pos_vecs, "pos_vecs")
     refuse_complex(neg_vecs, "neg_vecs")
 
-    pos_vecs = np.asarray(pos_vecs, dtype=float)
-    neg_vecs = np.asarray(neg_vecs, dtype=float)
+    pos_vecs = as_float(pos_vecs, "pos_vecs")
+    neg_vecs = as_float(neg_vecs, "neg_vecs")
     neg_ids = list(neg_ids)
 
     if pos_vecs.ndim != 2 or neg_vecs.ndim != 2:

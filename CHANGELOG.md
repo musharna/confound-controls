@@ -6,6 +6,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `match_negatives`, `propensity_logit`, `standardized_mean_differences`
+  and `balance_report` (so `evaluate_confound` and `run_battery`), and
+  `incremental_validity`'s confounds read a date or duration confound as
+  the raw count of its numpy unit. A missing date or duration (NaT) became
+  -9.2e18, a finite number, so it was matched, standardised and modelled
+  instead of being refused as a missing confound; the same dates at two
+  resolutions (days and seconds, or `incremental_validity`'s training
+  seconds and test milliseconds) were compared as numbers 86400x or 1000x
+  apart; and a time-zone-aware column, a frame that mixes a date column
+  with a numeric one, or Python `datetime`/`timedelta` cells leaked
+  `float()`'s `TypeError`. Times are now read as seconds since 1970-01-01
+  UTC (an aware time as its instant), durations as seconds, and NaT as NaN,
+  so a missing date is refused like a missing number. A duration in months
+  or years, which has no length in seconds, now raises `TypeError: <name>
+  holds durations in months ...`. Dates and durations given in one unit
+  match exactly as before.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the
