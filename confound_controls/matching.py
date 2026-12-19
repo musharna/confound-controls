@@ -23,6 +23,7 @@ region of confound space, exactly where matching matters most.
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -158,7 +159,14 @@ def _standardise(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     Shared by both matchers: #33 fixed the squares in "nearest" only, and
     propensity_logit went on dropping a confound that varied below ~1e-162 and
     refusing one that varied above ~1e154 as perfectly separating.
+
+    The column reductions run on a row-major copy. numpy sums down a column
+    pairwise when the column is contiguous in memory (column-major input: a
+    DataFrame's values, `np.asfortranarray`) and one row at a time when it is
+    not, and the two orders round differently, so the same values gave a mean
+    and SD a bit apart, and different tie-breaks downstream, by memory layout.
     """
+    x = np.ascontiguousarray(x)
     constant = (x == x[:1]).all(0)
     unit = np.ldexp(0.5, np.frexp(np.abs(x).max(0))[1])
     u = x / unit
@@ -194,6 +202,66 @@ def _require_confounds(n_confounds: int) -> None:
         raise ValueError(
             "pos_vecs and neg_vecs have no confound columns; there is nothing to match on"
         )
+
+
+def _require_real_caliper(caliper) -> None:
+    """Refuse a caliper that is not a real number, by name.
+
+    A caliper read from a config file or a command line arrives as a str, and
+    `caliper > 0` leaked Python's "'>' not supported between instances of 'str'
+    and 'int'", which names neither the argument nor the function. Any real
+    number the arithmetic takes is a caliper: a Python or numpy int or float, a
+    Fraction, or a 0-d real array.
+    """
+    real = isinstance(caliper, numbers.Real) or (
+        isinstance(caliper, np.ndarray) and caliper.ndim == 0 and caliper.dtype.kind in "biuf"
+    )
+    if not real:
+        raise TypeError(
+            f"caliper must be a real number or None, got {type(caliper).__name__} {caliper!r}"
+        )
+
+
+def _require_distinct_ids(neg_ids: list) -> None:
+    """Refuse two negatives that share an id.
+
+    A matched id is how a caller finds the negative again. Two negatives under
+    one id came back as that id matched twice, and rebuilding the matched set by
+    id took every row under it -- 4 rows for 2 positives. An id that cannot be
+    hashed cannot be looked up, nor checked against the others in one pass.
+    """
+    for i in neg_ids:
+        try:
+            hash(i)
+        except TypeError:
+            raise TypeError(
+                f"neg_ids must be hashable, got {type(i).__name__} {i!r}; "
+                f"a matched id is looked up by its hash"
+            ) from None
+    seen: set = set()
+    repeated = [i for i in neg_ids if i in seen or seen.add(i)]
+    if repeated:
+        raise ValueError(
+            f"neg_ids has duplicate ids {list(dict.fromkeys(repeated))[:10]!r}; each "
+            f"negative needs an id of its own, or a matched id cannot say which it is"
+        )
+
+
+def _identical_rows(x: np.ndarray) -> tuple[np.ndarray, list, list, list]:
+    """The rows of `x` grouped by value, for a search that skips used copies.
+
+    Returns `(rows, members, start, end)`: group g's rows are
+    `members[start[g]:end[g]]`, in increasing index; `rows[g]` is the index of
+    its first row, and the groups are numbered in order of that first row, so
+    where no two rows are equal group g is row g.
+    """
+    by_value = np.lexsort(x.T[::-1])  # stable: equal rows stay in index order
+    xs = x[by_value]
+    starts = np.flatnonzero(np.r_[True, (xs[1:] != xs[:-1]).any(axis=1)])
+    ends = np.r_[starts[1:], len(x)]
+    first = by_value[starts]
+    numbering = np.argsort(first, kind="stable")
+    return first[numbering], by_value.tolist(), starts[numbering].tolist(), ends[numbering].tolist()
 
 
 def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
@@ -282,7 +350,9 @@ def match_negatives(
 
     Args:
         pos_vecs: (n_pos, n_confounds) confound values for the positives.
-        neg_ids: identifiers for the negatives, parallel to `neg_vecs`.
+        neg_ids: identifiers for the negatives, parallel to `neg_vecs`: an
+            ordered sequence (not a set) with no id repeated. Of several
+            negatives equal on every confound, the one listed first is taken first.
         neg_vecs: (n_neg, n_confounds) confound values for the negatives.
 
     Returns:
@@ -298,6 +368,15 @@ def match_negatives(
 
     pos_vecs = np.asarray(pos_vecs, dtype=float)
     neg_vecs = np.asarray(neg_vecs, dtype=float)
+    # Ids are paired with neg_vecs rows by position, and a set has no positions:
+    # each process iterated it in its own hash order, so a matched id named a
+    # different negative in each run. Its contents would be quoted in hash order
+    # too, so the refusal names only its type.
+    if isinstance(neg_ids, (set, frozenset)):
+        raise TypeError(
+            f"neg_ids must be ordered like neg_vecs' rows (a list, tuple or array), "
+            f"got an unordered {type(neg_ids).__name__}"
+        )
     neg_ids = list(neg_ids)
 
     if pos_vecs.ndim != 2 or neg_vecs.ndim != 2:
@@ -308,11 +387,14 @@ def match_negatives(
         raise ValueError(
             f"neg_ids has {len(neg_ids)} entries but neg_vecs has {neg_vecs.shape[0]} rows"
         )
+    _require_distinct_ids(neg_ids)
     _require_finite(pos_vecs, neg_vecs)
     if method not in METHODS:
         raise ValueError(f"method must be one of {METHODS}, got {method!r}")
-    if caliper is not None and not caliper > 0:
-        raise ValueError(f"caliper must be positive, got {caliper!r}")
+    if caliper is not None:
+        _require_real_caliper(caliper)
+        if not caliper > 0:
+            raise ValueError(f"caliper must be positive, got {caliper!r}")
     if not len(neg_ids):
         return MatchResult([], list(range(len(pos_vecs))), len(pos_vecs), 0)
     if not len(pos_vecs):
@@ -341,8 +423,16 @@ def match_negatives(
         z, _ = _standardise(np.vstack([pos_vecs, neg_vecs]))
         pos_s, neg_s = z[: len(pos_vecs)], z[len(pos_vecs) :]
 
-    tree = cKDTree(neg_s)
-    used: set[int] = set()
+    # The tree holds each distinct negative once, with a count of the copies
+    # still free. With every copy its own point, positives tied on a confound
+    # (a 0/1 flag) found the copies already taken nearest first, every time:
+    # positive i stepped past i used negatives and asked for up to 4i
+    # neighbours, O(n_pos**2) in all. A point now leaves the search only when
+    # its last copy is taken, and a positive takes the free copy with the
+    # lowest index. With no two negatives equal the points are the negatives,
+    # in order, and the search is the one it always was.
+    rows, members, start, end = _identical_rows(neg_s)
+    tree = cKDTree(neg_s[rows])
     picks: dict[int, tuple[int, float]] = {}
 
     for position in order:
@@ -350,19 +440,22 @@ def match_negatives(
         k = 1
         pick = None
         while True:
-            k = min(k, len(neg_ids))
+            k = min(k, len(rows))
             dists, idxs = tree.query(p, k=k)
             dists, idxs = np.atleast_1d(dists), np.atleast_1d(idxs)
-            pick = next(((int(i), float(d)) for d, i in zip(dists, idxs) if i not in used), None)
+            pick = next(
+                ((int(i), float(d)) for d, i in zip(dists, idxs) if start[i] < end[i]), None
+            )
             # Neighbours come back nearest first, so once the furthest one seen
             # is outside the caliper no unseen one can be inside it.
             beyond = limit is not None and dists[-1] > limit
-            if pick is not None or k >= len(neg_ids) or beyond:
+            if pick is not None or k >= len(rows) or beyond:
                 break
             k *= 2
         if pick is not None and (limit is None or pick[1] <= limit):
-            used.add(pick[0])
-            picks[int(position)] = pick
+            point, distance = pick
+            picks[int(position)] = (members[start[point]], distance)
+            start[point] += 1
 
     # Report in the positives' own order whatever order they were matched in.
     positions = sorted(picks)

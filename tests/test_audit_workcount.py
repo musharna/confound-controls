@@ -227,10 +227,11 @@ def test_queries_per_positive_stay_logarithmic_in_the_pool_when_every_negative_t
     tree_work,
 ):
     # 512 positives and 1,024 negatives all at 0.0: every negative ties for
-    # nearest, and positive j finds the first j taken. The doubling search asks
-    # k = 1, 2, 4, ... and stops at the first k holding a free negative, so
-    # positive j makes 1 + ceil(log2(j + 1)) queries and none makes more than
-    # 1 + log2(1024) = 11. Summed: 512 + sum_{m=1..512} ceil(log2 m) = 4,609.
+    # nearest. The tree holds the 1,024 equal negatives as one point with 1,024
+    # free copies, so every positive's first k=1 query finds a free copy: 512
+    # queries, all k=1. (When each copy was its own point, positive j found the
+    # first j taken and asked k = 1, 2, 4, ...: 4,609 queries and ~4j neighbours
+    # each, which the bound below still allows and the pin does not.)
     n_pos, n_pool = 512, 1024
     res = match_negatives(np.zeros((n_pos, 1)), list(range(n_pool)), np.zeros((n_pool, 1)))
     assert res.complete and res.n_matched == n_pos
@@ -240,16 +241,9 @@ def test_queries_per_positive_stay_logarithmic_in_the_pool_when_every_negative_t
     assert max(tree_work.ks) <= 512
     per_positive_cap = 1 + math.ceil(math.log2(n_pool))
     assert len(tree_work.ks) <= n_pos * per_positive_cap
-    assert len(tree_work.ks) == 4609
+    assert tree_work.ks == [1] * n_pos
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "match_negatives re-fetches every taken neighbour on each doubling, so tied "
-        "or clustered confounds cost O(n_pos**2) neighbours, not O(n log n)"
-    ),
-)
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
 def test_neighbours_fetched_stay_n_log_n_on_a_binary_confound(tree_work, method):
     # A binary confound (sex, batch, a 0/1 flag) is the common way to get ties:
