@@ -538,12 +538,6 @@ def _exits():
     sys.exit(3)  # SystemExit is not an Exception, so attempt() lets it through
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=EOFError,
-    reason="bench/run.py with_timeout: a child that dies without sending (OOM-kill, "
-    "sys.exit) makes poll() see EOF and recv() raise EOFError, aborting the bench run",
-)
 @pytest.mark.parametrize("crash", [_killed, _exits], ids=["SIGKILL", "sys.exit"])
 def test_with_timeout_reports_a_child_that_died_without_answering(bench_run, crash):
     # Positive control: the same harness reports a normal return.

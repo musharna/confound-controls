@@ -12,9 +12,10 @@ Two surfaces can be cancelled mid-operation.
 
 2. `bench/run.py:with_timeout`, the one place in the repo that forks, pipes,
    waits and kills. It promises "(seconds, error) for fn() run in a forked
-   child, killed after `budget` seconds". The tests marked xfail(strict=True)
-   reproduce real defects in that promise. Each one would XPASS, and so fail
-   the suite, once the defect is fixed.
+   child, killed after `budget` seconds". The tests below once reproduced
+   real defects in that promise as strict xfails (a child dying unreported,
+   Ctrl-C, Rscript and its temp dir outliving the kill, a lingering child);
+   they now hold the fix in place.
 
 Everything that sends a signal or forks runs in a child interpreter (real
 processes and real signals, not mocks). A stray SIGINT or fork then cannot
@@ -422,12 +423,6 @@ def test_with_timeout_reports_a_child_that_returns_or_raises(child_dies):
 
 
 @bench_test
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="bench/run.py:732 with_timeout raises EOFError when the child dies without "
-    "reporting (killed, os._exit, SystemExit) instead of returning (None, error)",
-)
 @pytest.mark.parametrize("how", list(_CHILD_DIES))
 def test_with_timeout_reports_a_child_that_dies_before_reporting(child_dies, how):
     """A killed competitor is a result for the scaling table, not a crash of the run.
@@ -472,12 +467,6 @@ print(json.dumps({"result": list(res), "child": state}))
 
 
 @bench_test
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="bench/run.py:731 a KeyboardInterrupt while with_timeout waits leaves its forked "
-    "child running, and interpreter exit then joins it, so Ctrl-C blocks until it ends",
-)
 def test_sigint_to_the_parent_while_it_waits_does_not_leave_the_child_running(tmp_path):
     """Ctrl-C (SIGINT to the bench process only) while a competitor runs under its budget.
 
@@ -585,12 +574,6 @@ def matchit_timeout(tmp_path):
 
 
 @bench_test
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="bench/run.py:735 the budget kill SIGKILLs the forked child only, so the "
-    "Rscript it started keeps running alongside every later timing",
-)
 def test_budget_kill_also_stops_the_rscript_the_child_started(matchit_timeout):
     # Positive control: the overrun is detected and reported as such.
     assert matchit_timeout["result"] == [None, "timeout: killed after 2 s"]
@@ -598,24 +581,12 @@ def test_budget_kill_also_stops_the_rscript_the_child_started(matchit_timeout):
 
 
 @bench_test
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="bench/run.py:735 the budget kill is a SIGKILL, so run_matchit's "
-    "TemporaryDirectory (with the input CSV) is never removed",
-)
 def test_budget_kill_leaves_no_temporary_directory_behind(matchit_timeout):
     assert matchit_timeout["result"] == [None, "timeout: killed after 2 s"]
     assert matchit_timeout["tmp_left"] == [], "run_matchit's temp dir survived the kill"
 
 
 @bench_test
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="bench/run.py:733 after the result arrives with_timeout joins the child with no "
-    "timeout, so a child that lingers (a non-daemon thread) holds it past the budget",
-)
 def test_with_timeout_does_not_wait_past_its_budget_for_a_lingering_child(tmp_path):
     """A competitor that returns but leaves a non-daemon worker thread behind.
 

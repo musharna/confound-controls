@@ -21,15 +21,18 @@ A tool that is missing is reported as missing with the reason, never scored.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import functools
 import importlib
 import itertools
 import json
 import multiprocessing
+import os
 import platform
 import random
 import shutil
+import signal
 import statistics
 import subprocess  # nosec B404 - only Rscript and the bench venv python run; argv lists and no shell
 import sys
@@ -713,7 +716,19 @@ def task_shuffle(avail, n_seeds, n_uniform):
 # ---------------------------------------------------------------- task 4: scaling
 
 
-def _child(fn, conn):
+STOP_GRACE = 2.0  # seconds a stopped job gets to run its own cleanup before SIGKILL
+
+
+def _stopped(signum, _frame):
+    sys.exit(128 + signum)  # SystemExit unwinds the job's with/finally blocks
+
+
+def _child(fn, conn, scratch):
+    # Lead a process group, so whatever the job starts (Rscript) is stopped with
+    # it, and keep its temp files in `scratch`, which the parent removes.
+    os.setpgid(0, 0)
+    signal.signal(signal.SIGTERM, _stopped)
+    tempfile.tempdir = os.environ["TMPDIR"] = scratch
     out, secs, err = attempt(fn)
     if isinstance(out, dict) and "seconds" in out:  # MatchIt: time inside matchit()
         secs = out["seconds"]
@@ -721,20 +736,51 @@ def _child(fn, conn):
     conn.close()
 
 
+def _stop(proc):
+    """Stop proc and its process group: SIGTERM so the job cleans up, SIGKILL if it will not."""
+    for sig, wait in ((signal.SIGTERM, STOP_GRACE), (signal.SIGKILL, None)):
+        if proc.exitcode is not None:
+            return
+        with contextlib.suppress(ProcessLookupError):  # the group has already gone
+            os.killpg(proc.pid, sig)
+        proc.join(wait)
+
+
+def _exit_text(code):
+    return f"killed by {signal.Signals(-code).name}" if code < 0 else f"exit code {code}"
+
+
 def with_timeout(fn, budget):
-    """(seconds, error) for fn() run in a forked child, killed after `budget` seconds."""
+    """(seconds, error) for fn() run in a forked child, stopped after `budget` seconds.
+
+    The child, the processes it starts and the temp files it writes are all
+    gone when this returns or raises: on overrun, on a child that answered but
+    lingers, on one that died without answering, and on an interrupt here."""
     ctx = multiprocessing.get_context("fork")
+    deadline = time.monotonic() + budget
+    scratch = tempfile.mkdtemp(prefix="bench-job-")
     recv, send = ctx.Pipe(duplex=False)
-    proc = ctx.Process(target=_child, args=(fn, send))
-    proc.start()
-    send.close()
-    if recv.poll(budget):
-        secs, err = recv.recv()
-        proc.join()
+    proc = ctx.Process(target=_child, args=(fn, send, scratch))
+    try:
+        proc.start()
+        os.setpgid(proc.pid, proc.pid)  # also here, so the group exists before any kill
+        send.close()
+        if not recv.poll(budget):
+            return None, f"timeout: killed after {budget:.0f} s"
+        try:
+            secs, err = recv.recv()
+        except EOFError:  # the child exited, or was killed, without answering
+            proc.join(max(0.0, deadline - time.monotonic()))
+            _stop(proc)
+            return None, f"died before reporting: {_exit_text(proc.exitcode)}"
+        proc.join(max(0.0, deadline - time.monotonic()))
         return secs, err
-    proc.kill()
-    proc.join()
-    return None, f"timeout: killed after {budget:.0f} s"
+    finally:
+        if proc.pid is not None:
+            _stop(proc)
+        recv.close()
+        send.close()
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def task_scaling(avail, sizes, budget):
