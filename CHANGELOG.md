@@ -568,6 +568,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   except for the concatenation axis must match exactly"). It now raises the
   `ValueError` `match_negatives` already raised for this input (`confound
   count differs: positives have 2, negatives have 1`).
+- `grouped_delta_ci` leaked numpy's `TypeError: '<' not supported between
+  instances of 'NoneType' and 'str'` (or `'float' and 'str'`, `'NoneType'
+  and 'int'`) for a missing group label among str or int labels: a `None`,
+  or the NaN pandas reads from an empty text cell. `np.unique` sorts the
+  labels, and a missing one cannot be ordered against the rest. Every
+  missing label is now one family, sorted last, as a NaN in a float label
+  array already was; labels with nothing missing give the same interval to
+  the bit.
+- `grouped_delta_ci` refused finite scores near the float maximum (ten
+  deltas of `1e308`, say) as `GroupedDelta needs finite values ...; got
+  mean=inf, lo=nan, hi=nan`: numpy takes a mean as a sum divided by the
+  count, and the sum overflowed. A mean whose sum could overflow is now
+  taken on the deltas scaled by a power of two, which is exact; every other
+  mean is unchanged to the bit.
+- `dinucleotide_counts` leaked Python's `TypeError: unhashable type:
+  'list'` for a list or array sequence, and counted a tuple or `bytes` by
+  tuple or bytes keys. It now refuses a non-`str` `seq` with the
+  `TypeError` `dinucleotide_shuffle` already raised (`seq must be a str,
+  got list; ...`).
 
 ## [0.4.0] - 2026-09-18
 

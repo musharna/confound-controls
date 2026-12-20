@@ -510,12 +510,6 @@ def test_scalar_scores_are_one_observation_or_refused():
     assert cc.grouped_delta_ci(1.0, 0.0, "a", n=10, min_groups=1) == one
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="grouped_delta_ci refuses finite scores near the float maximum as 'needs "
-    "finite values': the mean of the deltas overflows",
-)
 def test_grouped_delta_is_units_invariant_up_to_the_float_maximum():
     groups = np.arange(5)
     ref = cc.grouped_delta_ci(_REAL, np.zeros(5), groups, n=50, seed=0)

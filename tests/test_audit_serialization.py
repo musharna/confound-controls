@@ -436,12 +436,6 @@ def test_grouped_delta_ci_with_a_missing_numeric_group_label():
     _refused_by_name_or_every_row_kept(back["real"], back["ko"], back["family"].to_numpy())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="grouped_delta_ci: a missing cell among str group labels (NaN/None from CSV) "
-    "leaks np.unique's TypeError '<' not supported between float and str",
-)
 def test_grouped_delta_ci_with_a_missing_text_group_label():
     real, ko, family = _grouped_inputs()
     ok = cc.grouped_delta_ci(real, ko, np.array(family), n=300)
