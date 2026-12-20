@@ -407,11 +407,6 @@ def test_run_mlconfound_round_trips_through_the_real_worker(bench_run, tmp_path,
         run.run_mlconfound(_jobs())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/mlconfound_worker.py:53 splats argv into main(); a missing argument is a "
-    "TypeError traceback (exit 1) naming main()'s parameters, not a usage error (exit 2)",
-)
 def test_worker_missing_arguments_is_a_usage_error(tmp_path, monkeypatch):
     site = _fake_mlconfound(tmp_path)
     monkeypatch.setenv("FAKE_LOG", str(tmp_path / "calls.jsonl"))
