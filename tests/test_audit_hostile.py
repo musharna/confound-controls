@@ -208,7 +208,7 @@ def test_format_strings_in_names_are_printed_literally(label):
     assert cc.format_battery({label: result}, 0.8).splitlines()[2] == f"  {label:18s} {tail}"
 
     report = cc.BalanceReport([label], [0.5], [0.05], [1.0], 10, 10)
-    assert report.format().splitlines()[1] == f"  {label}       0.500      0.050    1.000"
+    assert report.format().splitlines()[1] == f"  {label:8s}       0.500      0.050    1.000"
 
 
 @pytest.mark.parametrize(

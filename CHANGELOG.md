@@ -6,6 +6,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `BalanceReport.format` sized the name column to the names alone, so when
+  every name was shorter than the `confound` heading (the README's own `gc`)
+  every value sat up to 6 columns left of its label. The name column is now
+  at least as wide as its heading; a table with a name of 8 characters or
+  more prints exactly as before.
+- `BalanceReport.require_balanced` (and so `evaluate_confound`'s `max_smd`
+  gate) quoted the largest SMD before matching of ANY column as the named
+  column's own, and rounded the |SMD| after matching to 3 places, so 0.1004
+  was refused as "|SMD| = 0.100 ... exceeds 0.1". Both numbers are now the
+  named column's own, and the after-matching |SMD| gets as many places past 3
+  as it needs to read as above the threshold.
+- A `BalanceReport` (and so a `ConfoundResult`) with a 0/1 confound was
+  unequal to its own pickle round trip and its own deterministic rerun: its
+  variance ratio is NaN by design, and NaN != NaN. Two reports are now equal
+  when every field is, NaN equal to NaN in the same place. The stored values
+  are unchanged.
+- `balance_report(columns=<set>)` put the names, in the set's per-process
+  hash order, on columns read by position, so which confound was reported
+  with which SMD changed between interpreter runs. A `set` or `frozenset` is
+  now refused with a `TypeError`; pass a list.
+- `standardized_mean_differences(reference=<array>)` unpacked the array by
+  rows: two rows were compared as if they were the two groups (a silent SMD
+  of -inf), any other count leaked `_as_groups()`'s `TypeError`. A
+  `reference` that is not a 2-element tuple or list is now refused with a
+  `TypeError` naming `reference`.
+- The 2-D refusal of a balance input now names the group: `matched: neg:
+  expected a 2-D (n_samples, n_confounds) array, got 3-D`, where it said only
+  `expected a 2-D ...`.
 - The benchmark's speed task (`bench/run.py`, `with_timeout`) aborted the
   whole run with `EOFError` when a competitor died without answering (OOM
   kill, segfault, `sys.exit`); it now records `died before reporting: killed

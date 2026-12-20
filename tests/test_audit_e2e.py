@@ -551,11 +551,6 @@ def test_every_exported_name_resolves_and_the_version_is_the_declared_one():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="require_balanced quotes the max before-SMD of ANY column as the worst column's own",
-)
 def test_the_balance_refusal_quotes_the_named_columns_own_smd_before_matching():
     df, _, conf = _study()
     anchor = _anchor(df, conf)

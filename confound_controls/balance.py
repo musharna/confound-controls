@@ -19,7 +19,7 @@ convention, and `max_smd` is a parameter.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import numpy as np
 
@@ -40,7 +40,9 @@ def _as_matrix(x, name: str) -> np.ndarray:
     if a.ndim == 1:
         a = a.reshape(-1, 1)
     if a.ndim != 2:
-        raise ValueError(f"expected a 2-D (n_samples, n_confounds) array, got {a.ndim}-D")
+        # Named: balance_report reads five groups, and "got 3-D" alone left the
+        # caller to guess which of them it was.
+        raise ValueError(f"{name}: expected a 2-D (n_samples, n_confounds) array, got {a.ndim}-D")
     return a
 
 
@@ -97,6 +99,27 @@ def _variance(col: np.ndarray, binary: bool, exponent: int) -> float:
     return float(np.ldexp(col, -exponent).var(ddof=1)) if len(col) > 1 else 0.0
 
 
+def _same_value(a, b) -> bool:
+    """`a == b`, except that NaN equals NaN, element by element through lists."""
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(_same_value, a, b))
+    if isinstance(a, float) and isinstance(b, float) and a != a and b != b:  # noqa: PLR0124
+        return True
+    return bool(a == b)
+
+
+def _shown_above(value: float, threshold: float) -> str:
+    """`value` to 3 places, or to as many more as it takes to read as above `threshold`.
+
+    Rounded to 3 places, 0.1004 printed as 0.100: a refusal for exceeding 0.1
+    then quoted a number that does not exceed it."""
+    for places in range(3, 18):
+        shown = f"{value:.{places}f}"
+        if float(shown) > threshold:
+            return shown
+    return repr(value)
+
+
 def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", reference=None) -> list:
     """Per-confound (mean_pos - mean_neg) / sd.
 
@@ -122,6 +145,16 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
     if reference is None:
         ref_pos, ref_neg = pos, neg
     else:
+        # `*reference` unpacks whatever it is given by its first axis: an array
+        # passed alone was split into its rows, so two rows were compared as
+        # if they were the two groups (a silent SMD of -inf) and any other row
+        # count leaked a TypeError about _as_groups' arguments.
+        if not isinstance(reference, (tuple, list)) or len(reference) != 2:
+            raise TypeError(
+                f"reference must be a (pos, neg) pair of the unmatched groups, got "
+                f"{type(reference).__name__}"
+                + (f" of length {len(reference)}" if isinstance(reference, (tuple, list)) else "")
+            )
         ref_pos, ref_neg = _as_groups(*reference, what="reference: ")
         if ref_pos.shape[1] != pos.shape[1]:
             raise ValueError(
@@ -150,7 +183,14 @@ def standardized_mean_differences(pos, neg, *, denominator: str = "pooled", refe
 
 @dataclass(frozen=True)
 class BalanceReport:
-    """Confound balance before and after matching, one entry per column."""
+    """Confound balance before and after matching, one entry per column.
+
+    The variance ratio of a 0/1 confound is NaN, by design (see
+    `balance_report`). The generated `==` compared NaN with itself and said
+    no, so a report -- and every `ConfoundResult` holding one -- was unequal to
+    its own pickle round trip and its own deterministic rerun. Two reports are
+    equal when every field is, NaN equal to NaN in the same place.
+    """
 
     columns: list
     smd_before: list
@@ -168,9 +208,18 @@ class BalanceReport:
     def max_abs_smd_after(self) -> float:
         return float(np.max(np.abs(self.smd_after)))
 
+    def __eq__(self, other):
+        if other.__class__ is not self.__class__:
+            return NotImplemented
+        return all(_same_value(getattr(self, f.name), getattr(other, f.name)) for f in fields(self))
+
+    @property
+    def _worst(self) -> int:
+        return int(np.argmax(np.abs(self.smd_after)))
+
     @property
     def worst_column(self):
-        return self.columns[int(np.argmax(np.abs(self.smd_after)))]
+        return self.columns[self._worst]
 
     def balanced(self, threshold: float = 0.1) -> bool:
         # `smd <= nan` is False, so a NaN threshold called every match
@@ -180,10 +229,13 @@ class BalanceReport:
 
     def require_balanced(self, threshold: float = 0.1, *, name: str = "match") -> BalanceReport:
         if not self.balanced(threshold):
+            # Both numbers are the named column's own: the largest SMD before
+            # matching may belong to another column entirely.
+            worst = self._worst
             raise ValueError(
-                f"{name}: matching did not balance '{self.worst_column}': "
-                f"|SMD| = {self.max_abs_smd_after:.3f} after matching "
-                f"(was {self.max_abs_smd_before:.3f}) exceeds {threshold}. The matched "
+                f"{name}: matching did not balance '{self.columns[worst]}': "
+                f"|SMD| = {_shown_above(abs(self.smd_after[worst]), threshold)} after "
+                f"matching (was {abs(self.smd_before[worst]):.3f}) exceeds {threshold}. The matched "
                 f"set is still confounded, so a classifier that separates it has not "
                 f"been shown to be robust to this confound. Pass caliper=... to drop "
                 f"positives with no close negative (try 0.2), supply a larger negative "
@@ -192,7 +244,8 @@ class BalanceReport:
         return self
 
     def format(self) -> str:
-        width = max(len(str(c)) for c in self.columns)
+        # At least as wide as its own heading, or every value sits left of its label.
+        width = max([len("confound"), *(len(str(c)) for c in self.columns)])
         lines = [f"  {'confound':{width}s}  SMD before  SMD after  var ratio"]
         for c, b, a, v in zip(
             self.columns, self.smd_before, self.smd_after, self.variance_ratio_after
@@ -228,6 +281,13 @@ def balance_report(
                 f"{labels}. Groups are compared column by column by position; use the "
                 f"same columns in the same order in each."
             )
+    # A set's order follows the per-process string hash, so its names landed on
+    # columns read by position in a different order in every interpreter.
+    if isinstance(columns, (set, frozenset)):
+        raise TypeError(
+            "columns is a set, whose order changes from one process to the next; "
+            "pass the names as a list, in the groups' column order"
+        )
     names = list(columns) if columns is not None else list(getattr(pos, "columns", []))
     pos, neg = _as_groups(pos, neg, what="unmatched: ")
     matched_pos, matched_neg = _as_groups(matched_pos, matched_neg, what="matched: ")
