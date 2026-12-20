@@ -557,23 +557,16 @@ def _with_nan(name):
     raise KeyError(name)
 
 
-def _relies_on_sklearn(where):
-    return pytest.mark.xfail(
-        strict=True,
-        raises=pytest.fail.Exception,
-        reason=f"{where} refuses a NaN score only through scikit-learn's input "
-        f"check, which sklearn.set_config(assume_finite=True) turns off process-wide",
-    )
-
-
 @pytest.mark.parametrize(
     "name",
     [
-        pytest.param("bootstrap_auroc", marks=_relies_on_sklearn("bootstrap_auroc")),
-        pytest.param("ablation_control", marks=_relies_on_sklearn("ablation_control")),
-        pytest.param("paired_delta_auroc", marks=_relies_on_sklearn("paired_delta_auroc")),
-        pytest.param("incremental_validity", marks=_relies_on_sklearn("incremental_validity")),
-        # These check for NaN themselves, so the setting cannot reach them.
+        # Each checks for NaN itself, so the setting cannot reach it. The four
+        # AUROC entry points refused a NaN only through scikit-learn until
+        # they shared one check of their inputs.
+        "bootstrap_auroc",
+        "ablation_control",
+        "paired_delta_auroc",
+        "incremental_validity",
         # evaluate_confound joined them in #48 (its missing-probability refusal).
         "evaluate_confound",
         "grouped_delta_ci",

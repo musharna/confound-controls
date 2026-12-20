@@ -251,9 +251,10 @@ _ABL4 = np.array([0.2, 0.1, 0.9, 0.3])
 
 
 def _too_few(k, n):
+    # The class counts of _Y4, which explain the refusal, as both siblings report them.
     return (
         f"^only {k} of {n} resamples contained both classes; the intervals "
-        f"would rest on too few replicates to mean anything$"
+        f"would rest on too few replicates to mean anything \\(n_pos=1, n_neg=3\\)$"
     )
 
 

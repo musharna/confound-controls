@@ -225,11 +225,6 @@ def _int_seed_and_float_seed_cases():
 
 
 @pytest.mark.parametrize("call", _int_seed_and_float_seed_cases())
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a float seed leaks numpy's/sklearn's cast error, which never names `seed`",
-)
 def test_a_float_seed_is_refused_by_name(call):
     # metrics.py:79, ablation.py:146, incremental.py:87, sequence.py:372
     # pass `seed` straight to np.random.RandomState, which says "Cannot cast
@@ -271,21 +266,11 @@ def test_dinucleotide_shuffle_refuses_a_negative_attempt_count():
         pytest.param(
             lambda p: ablation_control(Y, p, P_OTHER, n=50).auroc_real,
             "p_real",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="ablation_control: a scalar p_real leaks 'len() of unsized object'",
-            ),
             id="ablation_control",
         ),
         pytest.param(
             lambda p: paired_delta_auroc(Y, p, P_OTHER, n=50).auroc_base,
             "p_base",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="paired_delta_auroc: a scalar p_base leaks 'len() of unsized object'",
-            ),
             id="paired_delta_auroc",
         ),
     ],

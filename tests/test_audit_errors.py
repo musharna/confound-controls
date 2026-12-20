@@ -320,7 +320,7 @@ def test_ablation_control_refuses_too_few_two_class_resamples():
     _refuses(
         ValueError,
         "only 0 of 1 resamples contained both classes; the intervals would rest on too few "
-        "replicates to mean anything",
+        "replicates to mean anything (n_pos=1, n_neg=30)",
         cc.ablation_control,
         y,
         p,
@@ -1386,13 +1386,6 @@ def test_paired_delta_auroc_refuses_more_than_two_classes_naming_y():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="three-class y is not refused by bootstrap_auroc or ablation_control (paired_delta_auroc "
-    "now refuses it); scikit-learn's \"multi_class must be in ('ovo', 'ovr')\" leaks, naming a "
-    "parameter the caller cannot pass and not y",
-)
 @pytest.mark.parametrize("fn", [cc.bootstrap_auroc, cc.ablation_control], ids=lambda f: f.__name__)
 def test_bootstrap_entry_points_refuse_more_than_two_classes_naming_y(fn):
     p = np.arange(6.0)

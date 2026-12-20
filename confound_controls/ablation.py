@@ -33,7 +33,14 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from ._checks import as_index, require_threshold
+from ._checks import (
+    as_index,
+    as_seed,
+    binary_classes,
+    one_per_sample,
+    require_finite,
+    require_threshold,
+)
 
 # What survived the ablation.
 STRUCTURE_DEPENDENT = "structure-dependent"  # ablation collapsed it to chance
@@ -228,18 +235,22 @@ def ablation_control(
     because they answer different questions: the delta says the ablation
     changed something, the ablated interval says whether anything is left.
     """
-    y = np.asarray(y)
-    p_real = np.asarray(p_real)
-    p_ablated = np.asarray(p_ablated)
+    # A scalar, or a one-shot iterator, leaked len()'s "len() of unsized
+    # object"; the checks are shared with bootstrap_auroc and paired_delta_auroc.
+    y = one_per_sample(y, "y")
+    p_real = one_per_sample(p_real, "p_real")
+    p_ablated = one_per_sample(p_ablated, "p_ablated")
     if not (len(y) == len(p_real) == len(p_ablated)):
         raise ValueError(
             f"lengths differ: y={len(y)}, real={len(p_real)}, ablated={len(p_ablated)}"
         )
-    if len(np.unique(y)) < 2:
-        raise ValueError("AUROC needs both classes present in y")
+    for name, values in (("y", y), ("p_real", p_real), ("p_ablated", p_ablated)):
+        require_finite(values, name)
+    negative, positive = binary_classes(y)
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    seed = as_seed(seed)
     # `(d_hi - d_lo) > nan` is False, so a NaN cap classified an interval of
     # any width as if the caller had not asked for one, and nothing said so.
     if max_ci_width is not None:
@@ -265,7 +276,8 @@ def ablation_control(
     if 2 * len(deltas) < n:
         raise ValueError(
             f"only {len(deltas)} of {n} resamples contained both classes; the "
-            f"intervals would rest on too few replicates to mean anything"
+            f"intervals would rest on too few replicates to mean anything "
+            f"(n_pos={int((y == positive).sum())}, n_neg={int((y == negative).sum())})"
         )
 
     d_lo, d_hi = np.percentile(deltas, [2.5, 97.5])
