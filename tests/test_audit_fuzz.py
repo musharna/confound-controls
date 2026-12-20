@@ -209,12 +209,6 @@ _RETRY_SEQUENCES = [
 ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dinucleotide_shuffle reseeds retries from float `seed + 7919*k`, which "
-    "rounds back to `seed` for |seed| >= ~2**66 or inf, so every retry repeats one "
-    "draw and a shuffleable sequence is reported unchanged after 50 attempts",
-)
 def test_a_large_float_seed_retries_from_fresh_states():
     def shuffled(seeds):
         return sum(cc.dinucleotide_shuffle(s, x).changed for s in _RETRY_SEQUENCES for x in seeds)

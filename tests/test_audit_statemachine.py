@@ -433,14 +433,6 @@ def test_require_changed_gates_on_the_state_and_is_repeatable():
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "dinucleotide_shuffle stops on the first count-preserving walk even when it "
-        "reproduces the input, so a reshufflable sequence comes back changed=False "
-        "after 1 of 50 attempts"
-    ),
-)
 def test_an_attempt_that_reproduces_the_input_is_retried_not_final():
     # "AACA" has two Eulerian paths with its dinucleotide counts (AA, AC, CA):
     # itself and "ACAA". Positive control: seed 1 finds the other one.

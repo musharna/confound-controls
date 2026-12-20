@@ -108,11 +108,6 @@ def test_a_negative_retry_budget_is_refused(call):
             sample_control_span(10, 3, [(0, 4)], random.Random(0), attempts=-5)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="an identity walk ends dinucleotide_shuffle's retry loop with attempts "
-    "unspent, so a reshufflable span comes back changed=False and is blamed on the sequence",
-)
 def test_an_identity_shuffle_does_not_end_the_retry_loop():
     # sequence.py:187-188 return as soon as a walk passes the count check,
     # even when the walk is the input itself. On SEQ[8:20] seed 2 returns
@@ -139,11 +134,6 @@ def test_an_identity_shuffle_does_not_end_the_retry_loop():
 # --- dinucleotide_shuffle: where each retry reseeds from ----------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a huge float seed (1e30) or inf makes base + 7919 * k round back to base, "
-    "so every retry replays attempt 1 and SEQ exhausts all 50 attempts",
-)
 @pytest.mark.parametrize("seed", [1e30, float("inf")], ids=repr)
 def test_every_retry_of_a_float_seed_draws_a_fresh_stream(seed):
     # sequence.py:144-145 keep a float seed as a float, and :165/:189 reseed

@@ -350,11 +350,6 @@ def test_a_nan_group_label_is_refused_or_resampled_not_a_key_error():
 _RETRY_SEQ = "AGACACCCGCAACACCGAGCCGAGACAAAGGACGACGAGACCGACAGACCACGGAAGGCAT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="dinucleotide_shuffle: retries reseed with base + 7919*k, which rounds back to base for float seeds above ~2**72",
-)
 def test_retries_of_a_large_float_seed_draw_fresh_states():
     # Positive control: integer seeds retry with fresh states and most of
     # them reach a changed shuffle within 50 attempts.

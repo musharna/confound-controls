@@ -454,12 +454,6 @@ def test_shuffle_walk_with_low_out_degree_moves_within_a_linear_budget(shift_cou
     assert shift_counter.shifted <= SHIFT_BUDGET_PER_BASE * len(seq), shift_counter.shifted
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="dinucleotide_shuffle walks with edges[cur].pop(0), which moves every "
-    "remaining successor, O(len**2 / |alphabet|) (sequence.py:183)",
-)
 def test_shuffle_walk_of_long_dna_moves_within_a_linear_budget(shift_counter):
     seq = _random_dna(4000)
     res = dinucleotide_shuffle(seq, 3)
