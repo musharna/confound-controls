@@ -26,6 +26,108 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   recovery, computed in float32 and refused by `json.dumps`; a `float64`
   one gave an `np.float64`. It now returns a Python `float`, computed in
   double precision.
+- `assert_ablation_changed_input` refused a real ablation of a float input
+  whose values were all below about `1e-8` (concentrations in molar, say) as
+  "the ablated input is identical to the real input": `np.allclose`'s default
+  absolute tolerance of `1e-8` is in the caller's units, so a full permutation
+  or a change of sign at that scale read as no change, while the same values
+  in larger units passed. The float comparison is now relative only
+  (`rtol=1e-5`, `atol=0`); float noise relative to the values is still no
+  change.
+- `assert_ablation_changed_input` refused an object array of time-zone-aware
+  `datetime`s that each moved one real hour across the autumn DST fold
+  (01:30 EDT to 01:30 EST) as identical, because Python compares datetimes
+  that share a `tzinfo` on the wall clock and ignores `fold`. Aware datetimes
+  are now compared as instants, as pandas already did for its own
+  tz-aware columns; a change of zone alone is still no change.
+
+- `MatchResult.require_complete()` (and so `evaluate_confound(...,
+  require_complete_match=True)`) said "the negative pool ran out" for every
+  incomplete match, also when a caliper left positives unmatched with
+  negatives still unused, which sent the caller to supply more negatives
+  instead of widening the caliper. When negatives are unused the message now
+  says how many, and that none is within the caliper; a pool that really ran
+  out is reported exactly as before.
+- `propensity_logit` did not check its arrays' shape: 1-D confounds were
+  stacked as rows and leaked numpy's "operands could not be broadcast", and
+  3-D confounds were refused as separation. Both are now refused as
+  `pos_vecs and neg_vecs must both be 2-D`, the message `match_negatives`
+  already gave.
+- `sample_control_span` did not check `spans`. A real span written
+  `(end, start)`, as BLAST reports a reverse-strand hit, was clear of nearly
+  every start, so a control inside it came back `disjoint=True`; an empty
+  span `(s, s)` blocked a control straddling it; and a bare `(start, end)`
+  pair, `None` or BED strings leaked Python's own error, naming nothing, one
+  draw into the caller's PRNG, so a corrected retry was not the clean run.
+  `spans` is now read into `(start, end)` integer pairs with `start < end`
+  before anything is drawn, and anything else is refused by name
+  (`spans[0] is [20, 10), which is reversed; ...`). A negative `attempts` is
+  refused as `dinucleotide_shuffle` refuses one (`attempts must be 0 or more,
+  got -1`) instead of making one unreported fallback draw. Valid calls draw
+  exactly as before.
+- `match_negatives`, `propensity_logit`, `standardized_mean_differences`
+  and `balance_report` (so `evaluate_confound` and `run_battery`), and
+  `incremental_validity`'s confounds read a date or duration confound as
+  the raw count of its numpy unit. A missing date or duration (NaT) became
+  -9.2e18, a finite number, so it was matched, standardised and modelled
+  instead of being refused as a missing confound; the same dates at two
+  resolutions (days and seconds, or `incremental_validity`'s training
+  seconds and test milliseconds) were compared as numbers 86400x or 1000x
+  apart; and a time-zone-aware column, a frame that mixes a date column
+  with a numeric one, or Python `datetime`/`timedelta` cells leaked
+  `float()`'s `TypeError`. Times are now read as seconds since 1970-01-01
+  UTC (an aware time as its instant), durations as seconds, and NaT as NaN,
+  so a missing date is refused like a missing number. A duration in months
+  or years, which has no length in seconds, now raises `TypeError: <name>
+  holds durations in months ...`. Dates and durations given in one unit
+  match exactly as before.
+- `BalanceReport.format` sized the name column to the names alone, so when
+  every name was shorter than the `confound` heading (the README's own `gc`)
+  every value sat up to 6 columns left of its label. The name column is now
+  at least as wide as its heading; a table with a name of 8 characters or
+  more prints exactly as before.
+- `BalanceReport.require_balanced` (and so `evaluate_confound`'s `max_smd`
+  gate) quoted the largest SMD before matching of ANY column as the named
+  column's own, and rounded the |SMD| after matching to 3 places, so 0.1004
+  was refused as "|SMD| = 0.100 ... exceeds 0.1". Both numbers are now the
+  named column's own, and the after-matching |SMD| gets as many places past 3
+  as it needs to read as above the threshold.
+- A `BalanceReport` (and so a `ConfoundResult`) with a 0/1 confound was
+  unequal to its own pickle round trip and its own deterministic rerun: its
+  variance ratio is NaN by design, and NaN != NaN. Two reports are now equal
+  when every field is, NaN equal to NaN in the same place. The stored values
+  are unchanged.
+- `balance_report(columns=<set>)` put the names, in the set's per-process
+  hash order, on columns read by position, so which confound was reported
+  with which SMD changed between interpreter runs. A `set` or `frozenset` is
+  now refused with a `TypeError`; pass a list.
+- `standardized_mean_differences(reference=<array>)` unpacked the array by
+  rows: two rows were compared as if they were the two groups (a silent SMD
+  of -inf), any other count leaked `_as_groups()`'s `TypeError`. A
+  `reference` that is not a 2-element tuple or list is now refused with a
+  `TypeError` naming `reference`.
+- The 2-D refusal of a balance input now names the group: `matched: neg:
+  expected a 2-D (n_samples, n_confounds) array, got 3-D`, where it said only
+  `expected a 2-D ...`.
+- The benchmark's speed task (`bench/run.py`, `with_timeout`) aborted the
+  whole run with `EOFError` when a competitor died without answering (OOM
+  kill, segfault, `sys.exit`); it now records `died before reporting: killed
+  by SIGKILL` (or the exit code) for that tool and goes on. Its 60 s kill
+  stopped only the forked child, leaving the `Rscript` that MatchIt ran
+  running and its temporary directory (with the input CSV) on disk; Ctrl-C
+  left the child running and blocked exit until it ended; and a competitor
+  that answered but kept a thread alive held the run past its budget. Each
+  job now runs in its own process group with its own scratch directory; a
+  stop sends SIGTERM (so the job's own cleanup runs), then SIGKILL to the
+  group after 2 s, and the directory is removed in every case.
+- `format_battery` flagged `[IMBALANCED]` at a fixed |SMD| of 0.1, whatever
+  `max_smd` the match was accepted at, so a result `evaluate_confound` (or
+  `run_battery`) accepted at `max_smd=0.2` printed as imbalanced beside its
+  own passing gate. A result now carries the bar it was accepted at
+  (`result.smd_threshold`, an init-only argument, not a dataclass field), and
+  `format_battery` flags against that. With `max_smd=None`, and on a result
+  built by hand, the bar is 0.1 as before. The result's fields, equality and
+  `asdict` record are unchanged.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the
@@ -61,6 +163,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   refused with a `ValueError` naming `seed`, before any draw. Every other
   seed shuffles exactly as before; an infinity is hashed by value and stays
   reproducible.
+- `dinucleotide_shuffle` (and so `knockout_span`) stopped on the first walk
+  that kept the counts even when that walk was the input itself, so a span
+  another draw reshuffles came back `changed=False` with attempts unspent and
+  `require_changed()` blamed the sequence (seeds 2 and 3 of the README's
+  `[8:20]` knockout, which the README counted as inert). A walk that rebuilds
+  the input now ends the loop only when it is the one walk the counts allow
+  (`"ACA"`, a homopolymer, `"ACG"*40 + "T"`), which those still return on
+  the same attempt as before; otherwise the next attempt is drawn. The
+  README's inert-knockout figure is re-measured on `[10:20]`, and
+  BENCHMARK.md notes the re-measured shuffle rows: draws are uniform over the
+  valid sequences other than the input, which `bench/run.py` now scores.
+- `dinucleotide_shuffle` reseeded each retry from `seed + 7919 * k` in float
+  arithmetic for a float seed, which rounds back to the seed from about
+  2**66 (and an infinity absorbs it), so every retry replayed the first
+  attempt and a reshufflable sequence came back unchanged after 50 attempts.
+  A finite float seed's retries are now computed exactly, and an infinite one
+  is made a number once by `random.Random`, as a str seed is. Every int, str
+  and bytes seed shuffles exactly as before, and so does every float seed
+  whose sum was exact: a whole number below 2**53, or a fraction such as 0.25.
+  A seed whose fraction the float sum rounded (0.1, 0.3) is retried from the
+  exact sum, so a shuffle that needed a retry differs for it (146 of the 200
+  seeds k/10 on a 21-mer that needs one).
+- On Python 3.10 `dinucleotide_shuffle` handed any hashable seed to
+  `random.Random`, which seeds it by `hash()` with a `DeprecationWarning`: a
+  tuple seed followed `PYTHONHASHSEED` from one process to the next, and
+  `np.int64(-1)` (hash -2) shuffled unlike -1. A numpy integer now shuffles
+  exactly as the int it equals, and any other seed outside None, int, float,
+  str, bytes and bytearray is refused with the `TypeError` Python 3.11+
+  raises. Nothing changes on 3.11+.
+- `dinucleotide_shuffle` walked each successor list with `pop(0)`, moving
+  every remaining element on each step: O(n**2 / alphabet) for n bases. It
+  now takes them from the end of the reversed list in the same order, so
+  every shuffle is unchanged; 200 kb went from 0.83 s to 0.09 s on one host,
+  and 1 Mb takes 0.45 s.
 - `grouped_delta_ci` indexed families with one pass over every row per family
   (`flatnonzero(codes == k)`), O(rows x families): 4,000 unclustered rows
   scanned 16 million elements, 10**6 rows would scan 10**12. One stable
@@ -501,6 +637,52 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   except for the concatenation axis must match exactly"). It now raises the
   `ValueError` `match_negatives` already raised for this input (`confound
   count differs: positives have 2, negatives have 1`).
+- `incremental_validity` reported a predictive feature (or confound) as
+  `no-added-signal` when its values were below ~1e-162 or above ~1e154 in
+  magnitude: `StandardScaler` squares raw deviations, so the variance
+  underflowed to 0 (column left unscaled) or overflowed to inf (column
+  zeroed). Each column is now first divided by a power of two, which is
+  exact, so results for ordinary data are unchanged bit for bit and a
+  feature in 2**-560 or 2**520 units gives the same result as in its own.
+- `incremental_validity` leaked scikit-learn's `Found input variables with
+  inconsistent numbers of samples` for a `y_train` whose length differs from
+  the training rows, and its `Found array with 0 feature(s)` for confound
+  arrays with no columns. It now raises `ValueError: train rows differ:
+  confounds=20, y_train=19` and `ValueError: X_train_confounds has no columns
+  (shape (60, 0)); ...` respectively.
+- The benchmark (`bench/run.py`, `bench/matchit.R`): `matchit.R` built its
+  formula with `reformulate()`, which parses the names it is given, so a
+  treatment or covariate column name ran as R code in `Rscript`, and the
+  covariates travelled as one comma-joined argument, so a column named
+  `a,b` was matched as the two columns `a` and `b`. Each name now goes to
+  R as its own argument and becomes a symbol, never code; the lalonde match
+  is unchanged (same 184 pairs, balance and distances). `--seeds 0` (or
+  less) ran every task and then died in the report before writing
+  `results.json`; it is now refused by argparse (exit 2). A competitor that
+  raised anything but `ImportError` on import (a numpy ABI `ValueError`)
+  aborted the whole run, and a `bench/.venv-mlconfound` whose install had
+  failed was scored as available and killed the run after task 1; both are
+  now reported as not run, with the error. `read_fasta` kept a UTF-8 byte
+  order mark, so a BOM-saved FASTA's header was read as sequence.
+- `grouped_delta_ci` leaked numpy's `TypeError: '<' not supported between
+  instances of 'NoneType' and 'str'` (or `'float' and 'str'`, `'NoneType'
+  and 'int'`) for a missing group label among str or int labels: a `None`,
+  or the NaN pandas reads from an empty text cell. `np.unique` sorts the
+  labels, and a missing one cannot be ordered against the rest. Every
+  missing label is now one family, sorted last, as a NaN in a float label
+  array already was; labels with nothing missing give the same interval to
+  the bit.
+- `grouped_delta_ci` refused finite scores near the float maximum (ten
+  deltas of `1e308`, say) as `GroupedDelta needs finite values ...; got
+  mean=inf, lo=nan, hi=nan`: numpy takes a mean as a sum divided by the
+  count, and the sum overflowed. A mean whose sum could overflow is now
+  taken on the deltas scaled by a power of two, which is exact; every other
+  mean is unchanged to the bit.
+- `dinucleotide_counts` leaked Python's `TypeError: unhashable type:
+  'list'` for a list or array sequence, and counted a tuple or `bytes` by
+  tuple or bytes keys. It now refuses a non-`str` `seq` with the
+  `TypeError` `dinucleotide_shuffle` already raised (`seq must be a str,
+  got list; ...`).
 
 ## [0.4.0] - 2026-09-18
 

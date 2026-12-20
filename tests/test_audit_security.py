@@ -146,11 +146,6 @@ def test_run_matchit_passes_paths_as_argv_without_a_shell(tmp_path, monkeypatch)
 
 @needs_bench
 @needs_matchit
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:211-212 hand treat/covariate names to matchit.R, whose "
-    "reformulate() (matchit.R:25) parses them as R code: a column name runs code in Rscript",
-)
 @pytest.mark.parametrize("role", ["covariate", "treatment"])
 def test_run_matchit_never_evaluates_a_column_name_as_r_code(tmp_path, role):
     df = _matchit_frame()
@@ -177,11 +172,6 @@ def test_run_matchit_never_evaluates_a_column_name_as_r_code(tmp_path, role):
 
 @needs_bench
 @needs_matchit
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:212 joins covariates with ',' and matchit.R:19 splits on ',': "
-    "a covariate named 'a,b' is silently matched as the two columns 'a' and 'b'",
-)
 def test_run_matchit_matches_on_exactly_the_covariates_named():
     df = _matchit_frame()
     rng = np.random.default_rng(1)
@@ -204,11 +194,6 @@ def test_run_matchit_matches_on_exactly_the_covariates_named():
 
 @needs_bench
 @needs_proc
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:735 with_timeout SIGKILLs only the forked child, so a "
-    "subprocess the job started (Rscript) survives the timeout as an orphan",
-)
 def test_with_timeout_leaves_no_subprocess_of_the_killed_job_running(tmp_path):
     bench = _bench()
     # Positive controls: a job that returns, and one that raises, are reported.
@@ -233,11 +218,6 @@ def test_with_timeout_leaves_no_subprocess_of_the_killed_job_running(tmp_path):
 @needs_bench
 @needs_matchit
 @needs_proc
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/run.py:735 with_timeout kills the forked child but not its Rscript, "
-    "which runs on and leaves run_matchit's temp dir (with in.csv) behind",
-)
 def test_with_timeout_on_matchit_kills_rscript_and_removes_its_temp_dir(tmp_path, monkeypatch):
     bench = _bench()
     tmp = tmp_path / "tmp"
@@ -387,11 +367,6 @@ def load(text):
 
 
 @needs_hook
-@pytest.mark.xfail(
-    strict=True,
-    reason="scripts/guardrails-hooks.py:56-63 matches the caught name literally, so "
-    "`from xml.etree.ElementTree import ParseError as E; except E:` is not flagged",
-)
 def test_defusedxml_hook_flags_parseerror_under_an_alias(tmp_path):
     # Positive controls: the plain spelling is flagged, a handler that covers
     # DefusedXmlException is not.

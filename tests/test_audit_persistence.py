@@ -377,14 +377,6 @@ def test_a_result_with_only_continuous_confounds_equals_its_round_trip_and_its_r
     assert _evaluate(df, probs, ("gc",)) != continuous
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "balance_report stores float('nan') as the variance ratio of a 0/1 confound "
-        "(balance.py:247), so a ConfoundResult != its own pickle round trip or a rerun"
-    ),
-)
 def test_a_result_with_a_binary_confound_equals_its_own_pickle_round_trip(small):
     # A cache check "is the stored result the one this run computes?" says no
     # for the identical computation, whether stored by pickle or recomputed.
@@ -552,14 +544,6 @@ def test_read_fasta_reads_the_committed_plasmid_and_crlf_files(bench, tmp_path):
 
 
 @needs_bench
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "bench read_fasta (bench/run.py:591) keeps a UTF-8 BOM, so the header line "
-        "of a BOM-prefixed FASTA is read as sequence"
-    ),
-)
 def test_read_fasta_skips_the_header_of_a_file_saved_with_a_byte_order_mark(bench, tmp_path):
     bom = tmp_path / "bom.fna"
     bom.write_bytes(b"\xef\xbb\xbf>rec x\nACGT\nacgt\n")

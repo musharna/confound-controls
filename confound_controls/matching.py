@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
-from ._checks import refuse_complex
+from ._checks import as_float, refuse_complex
 
 
 @dataclass(frozen=True)
@@ -75,10 +75,26 @@ class MatchResult:
         return self.n_matched < self.n_pool
 
     def require_complete(self) -> MatchResult:
+        """Raise unless every positive got its own negative, naming the cause.
+
+        Greedy matching without a caliper leaves a positive unmatched only once
+        every negative is used. A caliper applied and a negative still unused
+        when a positive went unmatched means the caliper refused it -- the
+        remedy is then a wider caliper, not more negatives, so the message says
+        which one applies.
+        """
         if not self.complete:
+            unused = self.n_pool - self.n_matched
+            if self.caliper is not None and unused > 0:
+                cause = (
+                    f"{unused} of {self.n_pool} negatives are unused, but none is "
+                    f"within the caliper ({self.caliper:g}) of these positives"
+                )
+            else:
+                cause = "the negative pool ran out"
             raise ValueError(
                 f"matched only {self.n_matched} of {self.n_positives} positives; "
-                f"the negative pool ran out. Unmatched positive positions: "
+                f"{cause}. Unmatched positive positions: "
                 f"{self.unmatched_positions[:10]}"
                 f"{'...' if len(self.unmatched_positions) > 10 else ''}"
             )
@@ -170,11 +186,17 @@ def _standardise(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _require_same_confounds(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
-    """Refuse 2-D groups with different numbers of confound columns.
+    """Refuse groups that are not 2-D, or differ in number of confound columns.
 
     Shared by both entry points: propensity_logit stacked the groups without
-    asking, and leaked np.vstack's message, which names neither argument.
+    asking, and leaked np.vstack's message, which names neither argument. It
+    stacked 1-D groups as rows -- one sample per group, labelled with one
+    class per value -- and leaked numpy's broadcast error from the Newton
+    loop; 3-D groups were fitted with their trailing axes as confounds and
+    refused as "separation".
     """
+    if pos_vecs.ndim != 2 or neg_vecs.ndim != 2:
+        raise ValueError("pos_vecs and neg_vecs must both be 2-D")
     if pos_vecs.shape[1] != neg_vecs.shape[1]:
         raise ValueError(
             f"confound count differs: positives have {pos_vecs.shape[1]}, "
@@ -218,14 +240,10 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     # an imaginary part that separated the classes went unseen.
     refuse_complex(pos_vecs, "pos_vecs")
     refuse_complex(neg_vecs, "neg_vecs")
-    pos_vecs = np.asarray(pos_vecs, dtype=float)
-    neg_vecs = np.asarray(neg_vecs, dtype=float)
+    pos_vecs = as_float(pos_vecs, "pos_vecs")
+    neg_vecs = as_float(neg_vecs, "neg_vecs")
     _require_finite(pos_vecs, neg_vecs)
-    # Only 2-D groups are compared: input of any other dimension has always
-    # gone straight to np.vstack, and some of it fits (a 3-D array is fitted
-    # with its trailing axes as confounds), so refusing it is not done here.
-    if pos_vecs.ndim == neg_vecs.ndim == 2:
-        _require_same_confounds(pos_vecs, neg_vecs)
+    _require_same_confounds(pos_vecs, neg_vecs)
     x = np.vstack([pos_vecs, neg_vecs])
     y = np.r_[np.ones(len(pos_vecs)), np.zeros(len(neg_vecs))]
     if not len(pos_vecs) or not len(neg_vecs):
@@ -296,12 +314,10 @@ def match_negatives(
     refuse_complex(pos_vecs, "pos_vecs")
     refuse_complex(neg_vecs, "neg_vecs")
 
-    pos_vecs = np.asarray(pos_vecs, dtype=float)
-    neg_vecs = np.asarray(neg_vecs, dtype=float)
+    pos_vecs = as_float(pos_vecs, "pos_vecs")
+    neg_vecs = as_float(neg_vecs, "neg_vecs")
     neg_ids = list(neg_ids)
 
-    if pos_vecs.ndim != 2 or neg_vecs.ndim != 2:
-        raise ValueError("pos_vecs and neg_vecs must both be 2-D")
     _require_same_confounds(pos_vecs, neg_vecs)
     _require_confounds(pos_vecs.shape[1])
     if len(neg_ids) != neg_vecs.shape[0]:

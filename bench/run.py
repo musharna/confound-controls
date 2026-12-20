@@ -21,15 +21,18 @@ A tool that is missing is reported as missing with the reason, never scored.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import functools
 import importlib
 import itertools
 import json
 import multiprocessing
+import os
 import platform
 import random
 import shutil
+import signal
 import statistics
 import subprocess  # nosec B404 - only Rscript and the bench venv python run; argv lists and no shell
 import sys
@@ -156,15 +159,46 @@ def availability() -> dict:
                 warnings.simplefilter("ignore")
                 importlib.import_module(mod)
             out[mod.split(".")[0]] = None
-        except ImportError as exc:  # reported as the reason the tool was not run
+        # Any exception, not only ImportError: an installed package can fail on
+        # import with anything (a C extension built against another numpy raises
+        # ValueError). Reported as the reason the tool was not run.
+        except Exception as exc:  # noqa: BLE001 - an import may raise anything; each is reported
             out[mod.split(".")[0]] = f"import failed: {type(exc).__name__}: {exc}"
     out["MatchIt"] = None if r_version() else "Rscript or the MatchIt R package not found"
     out["mlconfound"] = (
-        None
+        mlconfound_import_error()
         if MLCONFOUND_PY.exists()
         else f"{MLCONFOUND_PY.relative_to(ROOT)} not found; run bench/setup.sh"
     )
     return out
+
+
+# What mlconfound_worker.py imports, run in the interpreter it runs in.
+_MLCONFOUND_PROBE = (
+    "import warnings; warnings.simplefilter('ignore'); "
+    "from mlconfound.stats import partial_confound_test; "
+    "from importlib import metadata; metadata.version('mlconfound')"
+)
+
+
+def mlconfound_import_error() -> str | None:
+    """None if MLCONFOUND_PY can import what the worker needs; else why it cannot.
+
+    The interpreter existing is not enough: bench/setup.sh creates the venv
+    before installing into it, so a failed install leaves one without mlconfound."""
+    try:
+        res = subprocess.run(  # nosec B603 - argv built from repo paths and no shell
+            [str(MLCONFOUND_PY), "-I", "-c", _MLCONFOUND_PROBE],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:  # exists but cannot be executed
+        return f"cannot run {MLCONFOUND_PY.name}: {type(exc).__name__}: {exc}; run bench/setup.sh"
+    if res.returncode == 0:
+        return None
+    last = (res.stderr.strip().splitlines() or [f"exit status {res.returncode}"])[-1]
+    return f"import failed: {last}; run bench/setup.sh"
 
 
 MLCONFOUND_PY = BENCH / ".venv-mlconfound" / "bin" / "python"
@@ -209,9 +243,9 @@ def run_matchit(df, treat, covs, caliper, distance="glm"):
                 str(infile),
                 prefix,
                 treat,
-                ",".join(covs),
                 "none" if caliper is None else str(caliper),
                 distance,
+                *covs,  # one argument each: a name may hold any character, ',' included
             ],
             capture_output=True,
             text=True,
@@ -589,7 +623,8 @@ def task_lalonde(avail):
 
 
 def read_fasta(path: Path) -> str:
-    lines = path.read_text().splitlines()
+    # utf-8-sig: a byte order mark (Windows editors write one) is not part of line 1.
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
     return "".join(x.strip().upper() for x in lines if not x.startswith(">"))
 
 
@@ -681,17 +716,21 @@ def task_shuffle(avail, n_seeds, n_uniform):
         "0, 1, 2, ...": range(n_uniform),
         f"0, {stride}, {2 * stride}, ...": range(0, n_uniform * stride, stride),
     }
+    # confound-controls redraws a walk that rebuilds the input while another
+    # walk exists, so the input is not among the outputs it should draw.
+    targets = {"confound-controls": sorted(set(space) - {useq})}
     for (tname, fn), (sname, seeds) in itertools.product(tools.items(), seedings.items()):
+        target = targets.get(tname, sorted(space))
         draws = Counter(fn(useq, s)[0] for s in seeds)
-        invalid = sum(n for s, n in draws.items() if s not in space)
-        obs = np.array([draws.get(s, 0) for s in sorted(space)])
+        invalid = sum(n for s, n in draws.items() if s not in target)
+        obs = np.array([draws.get(s, 0) for s in target])
         chi = sstats.chisquare(obs)
         uni.append(
             {
                 "tool": tname,
                 "sequence": useq,
                 "seeds": sname,
-                "valid_outputs": len(space),
+                "valid_outputs": len(target),
                 "draws": n_uniform,
                 "outputs_outside_valid_set": invalid,
                 "valid_outputs_seen": int((obs > 0).sum()),
@@ -713,7 +752,19 @@ def task_shuffle(avail, n_seeds, n_uniform):
 # ---------------------------------------------------------------- task 4: scaling
 
 
-def _child(fn, conn):
+STOP_GRACE = 2.0  # seconds a stopped job gets to run its own cleanup before SIGKILL
+
+
+def _stopped(signum, _frame):
+    sys.exit(128 + signum)  # SystemExit unwinds the job's with/finally blocks
+
+
+def _child(fn, conn, scratch):
+    # Lead a process group, so whatever the job starts (Rscript) is stopped with
+    # it, and keep its temp files in `scratch`, which the parent removes.
+    os.setpgid(0, 0)
+    signal.signal(signal.SIGTERM, _stopped)
+    tempfile.tempdir = os.environ["TMPDIR"] = scratch
     out, secs, err = attempt(fn)
     if isinstance(out, dict) and "seconds" in out:  # MatchIt: time inside matchit()
         secs = out["seconds"]
@@ -721,20 +772,51 @@ def _child(fn, conn):
     conn.close()
 
 
+def _stop(proc):
+    """Stop proc and its process group: SIGTERM so the job cleans up, SIGKILL if it will not."""
+    for sig, wait in ((signal.SIGTERM, STOP_GRACE), (signal.SIGKILL, None)):
+        if proc.exitcode is not None:
+            return
+        with contextlib.suppress(ProcessLookupError):  # the group has already gone
+            os.killpg(proc.pid, sig)
+        proc.join(wait)
+
+
+def _exit_text(code):
+    return f"killed by {signal.Signals(-code).name}" if code < 0 else f"exit code {code}"
+
+
 def with_timeout(fn, budget):
-    """(seconds, error) for fn() run in a forked child, killed after `budget` seconds."""
+    """(seconds, error) for fn() run in a forked child, stopped after `budget` seconds.
+
+    The child, the processes it starts and the temp files it writes are all
+    gone when this returns or raises: on overrun, on a child that answered but
+    lingers, on one that died without answering, and on an interrupt here."""
     ctx = multiprocessing.get_context("fork")
+    deadline = time.monotonic() + budget
+    scratch = tempfile.mkdtemp(prefix="bench-job-")
     recv, send = ctx.Pipe(duplex=False)
-    proc = ctx.Process(target=_child, args=(fn, send))
-    proc.start()
-    send.close()
-    if recv.poll(budget):
-        secs, err = recv.recv()
-        proc.join()
+    proc = ctx.Process(target=_child, args=(fn, send, scratch))
+    try:
+        proc.start()
+        os.setpgid(proc.pid, proc.pid)  # also here, so the group exists before any kill
+        send.close()
+        if not recv.poll(budget):
+            return None, f"timeout: killed after {budget:.0f} s"
+        try:
+            secs, err = recv.recv()
+        except EOFError:  # the child exited, or was killed, without answering
+            proc.join(max(0.0, deadline - time.monotonic()))
+            _stop(proc)
+            return None, f"died before reporting: {_exit_text(proc.exitcode)}"
+        proc.join(max(0.0, deadline - time.monotonic()))
         return secs, err
-    proc.kill()
-    proc.join()
-    return None, f"timeout: killed after {budget:.0f} s"
+    finally:
+        if proc.pid is not None:
+            _stop(proc)
+        recv.close()
+        send.close()
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def task_scaling(avail, sizes, budget):
@@ -1018,9 +1100,20 @@ def update_doc(md: str) -> None:
     doc.write_text(f"{head}{BEGIN}\n{md}\n{END}{tail}")
 
 
+def seed_count(text: str) -> int:
+    """argparse type for --seeds: an int of at least 1 (0 seeds has no first or last seed)."""
+    try:
+        n = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--seeds", type=int, default=10, help="seeds per classifier scenario")
+    ap.add_argument("--seeds", type=seed_count, default=10, help="seeds per classifier scenario")
     ap.add_argument("--shuffle-seeds", type=int, default=200)
     ap.add_argument("--uniform-draws", type=int, default=20000)
     ap.add_argument("--budget", type=float, default=60.0, help="seconds before a size is skipped")

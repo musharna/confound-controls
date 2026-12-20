@@ -155,11 +155,6 @@ def test_hook_unreadable_path_fails_closed(tmp_path):
     assert "missing.py" in gone.stderr
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="guardrails-hooks.py:87 reads UTF-8 with the BOM kept; ast.parse rejects U+FEFF, "
-    "so a BOM-prefixed .py is 'skipped' and its violations pass with exit 0",
-)
 def test_hook_checks_a_utf8_bom_file(tmp_path):
     bom = _write(tmp_path, "bom.py", b'\xef\xbb\xbfs.replace("a", "b")\n')
     plain = _write(tmp_path, "plain.py", 's.replace("a", "b")\n')
@@ -171,11 +166,6 @@ def test_hook_checks_a_utf8_bom_file(tmp_path):
     assert res.returncode == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="guardrails-hooks.py:87 forces encoding='utf-8', ignoring a PEP 263 coding "
-    "cookie, so a valid latin-1 .py crashes the hook with UnicodeDecodeError",
-)
 def test_hook_honours_a_pep263_coding_cookie(tmp_path):
     src = b'# -*- coding: latin-1 -*-\nname = "caf\xe9"\ns.replace("a", "b")\n'
     latin = _write(tmp_path, "latin.py", src)
@@ -189,11 +179,6 @@ def test_hook_honours_a_pep263_coding_cookie(tmp_path):
     assert res.returncode == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="guardrails-hooks.py:37-38 flags any .replace with two str-literal args, so a "
-    "real rename or an in-place DataFrame.replace is rejected as a 'silent no-op'",
-)
 @pytest.mark.parametrize(
     "legit",
     [
@@ -342,12 +327,6 @@ def test_main_writes_the_committed_results_from_the_committed_task_outputs(bench
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IndexError,
-    reason="bench/run.py:1023 accepts --seeds 0 (or negative); every task runs, then "
-    "render() at :862 indexes res['seeds'][0] and the run dies before results.json is written",
-)
 def test_run_rejects_a_zero_seed_count_before_any_task_runs(bench_run, tmp_path, capsys):
     run, calls = bench_run
     assert run.main(["--seeds", "1", "--no-doc"]) == 0  # positive control: 1 seed completes
@@ -428,11 +407,6 @@ def test_run_mlconfound_round_trips_through_the_real_worker(bench_run, tmp_path,
         run.run_mlconfound(_jobs())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bench/mlconfound_worker.py:53 splats argv into main(); a missing argument is a "
-    "TypeError traceback (exit 1) naming main()'s parameters, not a usage error (exit 2)",
-)
 def test_worker_missing_arguments_is_a_usage_error(tmp_path, monkeypatch):
     site = _fake_mlconfound(tmp_path)
     monkeypatch.setenv("FAKE_LOG", str(tmp_path / "calls.jsonl"))

@@ -74,11 +74,6 @@ def _two_confound_frame(at_neg: list[float] | None = None) -> tuple[pd.DataFrame
 # --- the cause stated in a refusal is the cause that applies ---------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="require_complete() says 'the negative pool ran out' when a caliper, "
-    "not the pool, left positives unmatched",
-)
 def test_an_incomplete_caliper_match_is_not_blamed_on_an_exhausted_pool():
     # Positive control: without a caliper, 3 positives and 2 negatives really do
     # exhaust the pool, and the message says so, in full.
@@ -388,11 +383,6 @@ def test_format_battery_renders_a_battery_keyed_by_a_non_string_name():
     assert format_battery({1: _hand_result(1)}, ANCHOR).splitlines()[2] == f"  {'1':18s} {line}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BalanceReport.format pads names to the longest name, not to the 8-char "
-    "'confound' heading, so with short names every value sits left of its heading",
-)
 def test_balance_report_format_puts_each_value_under_its_heading():
     pos, neg = [[0.0], [1.0], [2.0]], [[0.0], [1.5], [3.0]]
     mpos, mneg = [[0.0], [1.0]], [[0.0], [1.5]]
