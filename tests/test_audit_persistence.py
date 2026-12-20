@@ -299,6 +299,9 @@ def _another_value(value):
         return value + "x"
     if isinstance(value, list):
         return [*value, None]
+    if isinstance(value, float) and 0.0 <= value <= 1.0:
+        # Stays an AUROC: AurocCI refuses a field outside [0, 1].
+        return value / 2 if value else 0.5
     return value + 1
 
 
@@ -353,28 +356,12 @@ def test_valid_intervals_round_trip_through_pickle_and_swapped_ones_do_not_const
 # raises=pytest.fail.Exception pins each of these to "DID NOT RAISE": loading
 # succeeded. Any other exception (a fix raising another message, a TypeError
 # from the load) fails the test instead of passing as the known defect.
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason=(
-        "AurocCI's finite/lo<=hi invariant (metrics.py:43) runs only in __init__; "
-        "pickle.loads restores a swapped interval that verdict() then calls 'inverted'"
-    ),
-)
 def test_a_pickled_auroc_interval_from_before_the_invariant_is_refused_on_load():
     swapped = pickle.dumps(_state_without_init(AurocCI, point=0.52, lo=0.60, hi=0.45))
     with pytest.raises(ValueError, match=r"^AurocCI needs finite values with lo <= hi"):
         pickle.loads(swapped)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason=(
-        "GroupedDelta's finite/lo<=hi invariant (sequence.py:327) runs only in __init__; "
-        "pickle.loads restores a swapped interval that confirm_knockout() confirms"
-    ),
-)
 def test_a_pickled_grouped_delta_from_before_the_invariant_is_refused_on_load():
     swapped = pickle.dumps(_state_without_init(GroupedDelta, mean=0.2, lo=0.4, hi=-0.1, n_groups=8))
     with pytest.raises(ValueError, match=r"^GroupedDelta needs finite values with lo <= hi"):

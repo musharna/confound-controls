@@ -6,6 +6,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `AurocCI` accepted an interval outside [0, 1], such as one copied from a
+  report in percent: `AurocCI(50, 45, 55)` constructed, and its own
+  `excludes_chance` called that chance-level interval a result. Any field
+  outside [0, 1] now raises `ValueError: AurocCI holds AUROCs, so point, lo
+  and hi must lie in [0, 1]; ...` at construction. `verdict` of such an
+  interval raised before and still raises, but now at construction with
+  this message, not recovery's `auroc must be an AUROC ...`.
+- `AurocCI` and `GroupedDelta` checked their invariant (finite values,
+  `lo <= hi`) only in `__init__`, which `pickle.loads` does not call: a
+  pickle written before the invariant existed loaded a swapped interval,
+  which `verdict` called `inverted` and `confirm_knockout` confirmed. The
+  invariant now also runs on load.
+- `AurocCI` and `GroupedDelta` given `None` for a field (what SQLite hands
+  back for a stored NaN) leaked numpy's `ufunc 'isfinite' not supported`
+  `TypeError`; they now raise their own `needs finite values` `ValueError`.
+- `recovery` (and so `ConfoundResult.recovery`) returned the anchor's numpy
+  scalar type: a `float32` anchor read from an `.npz` gave a `float32`
+  recovery, computed in float32 and refused by `json.dumps`; a `float64`
+  one gave an `np.float64`. It now returns a Python `float`, computed in
+  double precision.
 - `bootstrap_auroc`, `paired_delta_auroc` and `ablation_control` (and so
   `incremental_validity`, `evaluate_confound` and `run_battery`) left their
   labels, scores and seed to scikit-learn and numpy, whose errors named the

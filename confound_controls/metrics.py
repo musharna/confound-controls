@@ -26,9 +26,11 @@ from ._checks import (
     as_index,
     as_seed,
     binary_classes,
+    is_finite_number,
     one_per_sample,
     require_finite,
     require_threshold,
+    restore_and_check,
 )
 
 # Verdict vocabulary. `INCONCLUSIVE` has no counterpart in the source, which
@@ -53,11 +55,23 @@ class AurocCI:
         # all-NaN one -- no measurement at all -- as confound-driven (#16).
         # An infinite value satisfies lo <= hi but is no more a measurement:
         # AurocCI(inf, 0.6, 0.9) read as ROBUST (review, #42).
-        if not (np.isfinite([self.point, self.lo, self.hi]).all() and self.lo <= self.hi):
+        if not (all(map(is_finite_number, (self.point, self.lo, self.hi))) and self.lo <= self.hi):
             raise ValueError(
                 f"AurocCI needs finite values with lo <= hi; got "
                 f"point={self.point}, lo={self.lo}, hi={self.hi}"
             )
+        # Every field is an AUROC. An interval in percent constructed, and its
+        # own excludes_chance called AurocCI(50, 45, 55) -- chance -- a result;
+        # only verdict, through recovery, refused it, and only by its point.
+        if not (0.0 <= self.lo and self.hi <= 1.0 and 0.0 <= self.point <= 1.0):
+            raise ValueError(
+                f"AurocCI holds AUROCs, so point, lo and hi must lie in [0, 1]; got "
+                f"point={self.point}, lo={self.lo}, hi={self.hi}. An interval in "
+                f"percent would read as clearing chance."
+            )
+
+    def __setstate__(self, state) -> None:
+        restore_and_check(self, state)
 
     @property
     def excludes_chance(self) -> bool:
@@ -142,7 +156,10 @@ def recovery(auroc: float, anchor: float) -> float:
             f"An anchor at or below 0.5 has no above-chance signal to recover, "
             f"so the ratio is a non-quantity, not a small number."
         )
-    return (auroc - 0.5) / (anchor - 0.5)
+    # In Python floats: the arguments' own type did the maths and came back, so
+    # a float32 anchor read from an .npz gave a float32 recovery, computed in
+    # float32 and refused by json.dumps, and a float64 one an np.float64.
+    return (float(auroc) - 0.5) / (float(anchor) - 0.5)
 
 
 def verdict(

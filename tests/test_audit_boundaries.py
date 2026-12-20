@@ -143,11 +143,6 @@ def test_auroc_ci_excludes_chance_is_strict_at_one_half_from_either_side():
         AurocCI(0.6, float(_UP(0.7, 1.0)), 0.7)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="AurocCI accepts bounds outside [0, 1]; verdict calls AurocCI(1.5, 1.2, 1.8) robust",
-)
 @pytest.mark.parametrize(
     "fields", [(1.5, 1.2, 1.8), (0.6, -0.2, 0.9)], ids=["above-one", "below-zero"]
 )

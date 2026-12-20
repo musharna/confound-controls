@@ -47,7 +47,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from ._checks import as_index, as_seed, refuse_complex
+from ._checks import as_index, as_seed, is_finite_number, refuse_complex, restore_and_check
 
 
 def _require_str(seq, why: str) -> None:
@@ -465,11 +465,14 @@ class GroupedDelta:
         # As AurocCI (#16): a -0.10..0.40 interval with its bounds swapped
         # excluded zero, and confirm_knockout confirmed it; so did an infinite
         # mean, which satisfies lo <= hi (review, #42).
-        if not (np.isfinite([self.mean, self.lo, self.hi]).all() and self.lo <= self.hi):
+        if not (all(map(is_finite_number, (self.mean, self.lo, self.hi))) and self.lo <= self.hi):
             raise ValueError(
                 f"GroupedDelta needs finite values with lo <= hi; got "
                 f"mean={self.mean}, lo={self.lo}, hi={self.hi}"
             )
+
+    def __setstate__(self, state) -> None:
+        restore_and_check(self, state)
 
     @property
     def excludes_zero(self) -> bool:
