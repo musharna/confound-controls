@@ -23,7 +23,7 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
-from ._checks import refuse_complex, require_threshold
+from ._checks import as_float, refuse_complex, require_threshold
 
 _DENOMINATORS = ("pooled", "positives")
 
@@ -36,7 +36,7 @@ def _as_matrix(x, name: str) -> np.ndarray:
     # DataFrame's object column, say) can hold complex scalars, so each cell of
     # an object array is looked at.
     refuse_complex(x, name)
-    a = np.asarray(x, dtype=float)
+    a = as_float(x, name)
     if a.ndim == 1:
         a = a.reshape(-1, 1)
     if a.ndim != 2:

@@ -30,7 +30,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
-from ._checks import as_index, refuse_complex, require_threshold
+from ._checks import as_float, as_index, refuse_complex, require_threshold
 
 ADDS = "adds-signal"
 HARMS = "harms"
@@ -185,8 +185,8 @@ def incremental_validity(
     ):
         refuse_complex(values, name)
 
-    X_train_confounds = np.asarray(X_train_confounds, dtype=float)
-    X_test_confounds = np.asarray(X_test_confounds, dtype=float)
+    X_train_confounds = as_float(X_train_confounds, "X_train_confounds")
+    X_test_confounds = as_float(X_test_confounds, "X_test_confounds")
     feature_train = np.asarray(feature_train, dtype=float)
     feature_test = np.asarray(feature_test, dtype=float)
     # One feature: one value per row. Flattening a (rows, 2) feature gave it
