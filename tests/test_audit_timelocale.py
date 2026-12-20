@@ -125,11 +125,6 @@ def _with_missing(dates: np.ndarray, row: int) -> np.ndarray:
     return out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DID_NOT_RAISE,
-    reason="match_negatives casts NaT to -9.2e18, so a missing date passes the NaN/inf refusal",
-)
 def test_match_negatives_refuses_a_missing_date_as_it_refuses_a_missing_number():
     # Positive controls: the clean dates match, and the same gap as a NaN in
     # float days is refused by name.
@@ -145,11 +140,6 @@ def test_match_negatives_refuses_a_missing_date_as_it_refuses_a_missing_number()
         cc.match_negatives(POS_DATES, NEG_IDS, _with_missing(NEG_DATES, 3))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="propensity_logit blames a missing (NaT) date on separation, not on the gap",
-)
 def test_propensity_logit_refuses_a_missing_date_by_name():
     pos_logit, neg_logit = cc.propensity_logit(POS_DATES, NEG_DATES)
     assert pos_logit.shape == (2,) and neg_logit.shape == (4,)
@@ -165,11 +155,6 @@ def test_propensity_logit_refuses_a_missing_date_by_name():
         cc.propensity_logit(POS_DATES, _with_missing(NEG_DATES, 3))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="standardized_mean_differences reads a NaT duration as -9.2e18 and returns a finite SMD",
-)
 def test_smd_with_a_missing_duration_is_not_a_finite_number():
     pos = np.array([1, 2], dtype="m8[s]")
     # Positive controls: no gap gives the hand-computed -1/sqrt(5); the same
@@ -203,11 +188,6 @@ _WHEN = pd.to_datetime(
 _PROBS = dict(zip([f"s{i}" for i in range(10)], [0.9, 0.7, 0.8, 0.6, 0.2, 0.3, 0.1, 0.4, 0.2, 0.1]))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DID_NOT_RAISE,
-    reason="evaluate_confound runs on a frame whose date column holds NaT, matching it as a date",
-)
 def test_evaluate_confound_refuses_a_frame_with_a_missing_collection_date():
     kwargs = {"max_smd": None, "bootstrap_n": 200}
     clean = cc.evaluate_confound(_dated_frame(_WHEN), _PROBS, ["when"], 0.8, **kwargs)
@@ -240,11 +220,6 @@ def _incremental_data():
     return x_train, x_test, f_train, f_test, y, y.copy()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DID_NOT_RAISE,
-    reason="incremental_validity casts NaT to -9.2e18, which scikit-learn accepts as a value",
-)
 def test_incremental_validity_refuses_a_missing_date_in_the_confounds():
     x_train, x_test, f_train, f_test, y_train, y_test = _incremental_data()
     clean = cc.incremental_validity(x_train, x_test, f_train, f_test, y_train, y_test, n=200)
@@ -270,11 +245,6 @@ def test_incremental_validity_refuses_a_missing_date_in_the_confounds():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="match_negatives casts each group's dates in its own unit, so days vs seconds mismatch",
-)
 def test_match_negatives_matches_dates_given_at_two_resolutions_as_dates():
     # Positive control: both groups in days, or both in seconds, match a/b.
     assert cc.match_negatives(POS_DATES, NEG_IDS, NEG_DATES).matched_ids == ["b", "a"]
@@ -291,11 +261,6 @@ def test_match_negatives_matches_dates_given_at_two_resolutions_as_dates():
     assert mixed.matched_ids == ["b", "a"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="standardized_mean_differences compares minutes with seconds as bare numbers",
-)
 def test_smd_of_equal_durations_in_different_units_is_zero():
     minutes = np.array([1, 2, 4], dtype="m8[m]")
     seconds = np.array([60, 120, 240], dtype="m8[s]")
@@ -309,11 +274,6 @@ def test_smd_of_equal_durations_in_different_units_is_zero():
     assert cc.standardized_mean_differences(minutes, seconds) == [0.0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity fits on seconds and scores millisecond timestamps 1000x off",
-)
 def test_incremental_validity_scores_test_dates_at_another_resolution_as_dates():
     x_train, x_test, f_train, f_test, y_train, y_test = _incremental_data()
     same = cc.incremental_validity(x_train, x_test, f_train, f_test, y_train, y_test, n=200)
@@ -359,11 +319,6 @@ def _match_frame(frame: pd.DataFrame):
 
 
 @needs_tz
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="a tz-aware date column leaks float()'s TypeError; the same instants naive are matched",
-)
 def test_a_time_zone_aware_date_confound_is_matched_on_its_instants():
     # Positive controls: the instants as naive UTC match "near"; the wall-clock
     # readings match "wall", so the expectation below tells the two apart.
@@ -407,11 +362,6 @@ def test_pandas_tells_the_two_readings_of_the_dst_fold_apart():
 
 
 @needs_tz
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="assert_ablation_changed_input refuses an hour-shift across the DST fold as identical",
-)
 def test_an_ablation_across_the_dst_fold_changed_its_input():
     """Python compares same-zone datetimes on the wall clock and ignores `fold` (PEP 495).
 

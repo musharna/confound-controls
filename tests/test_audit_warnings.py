@@ -314,8 +314,8 @@ def test_balance_is_silent_and_exact():
     )
     table = (
         "  confound  SMD before  SMD after  var ratio\n"
-        "  const       0.000      0.000        -\n"
-        "  flag        0.707      0.000        -"
+        "  const          0.000      0.000        -\n"
+        "  flag           0.707      0.000        -"
     )
     assert _recorded(report.format) == (table, [])
     assert _recorded(report.balanced) == (True, [])
@@ -627,14 +627,6 @@ def test_the_ablation_guard_handles_pandas_na_in_an_object_array():
 _FIRST_TRY = "ACGTTGCAAGCTTACG" * 2
 
 
-@pytest.mark.xfail(
-    sys.version_info < (3, 11),
-    strict=True,
-    raises=DeprecationWarning,
-    reason="on Python 3.10 dinucleotide_shuffle hands a numpy integer seed to "
-    "random.Random, which seeds by hash with a DeprecationWarning; np.int64(-1) "
-    "hashes to -2 and shuffles unlike -1",
-)
 @pytest.mark.parametrize("seed", [np.int64(-1), np.int64(3), np.uint8(3)], ids=repr)
 def test_a_numpy_integer_seed_is_never_seeded_through_a_deprecated_path(seed):
     # Positive control: the Python int itself shuffles silently.

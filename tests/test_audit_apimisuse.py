@@ -220,12 +220,6 @@ def test_duplicate_negative_ids_are_refused():
     _refused(ValueError, "duplicate", match_negatives, pos, ["a", "a", "b"], neg)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="propensity_logit takes 1-D confounds and leaks numpy's "
-    "'operands could not be broadcast' from inside the Newton loop",
-)
 def test_propensity_logit_refuses_one_dimensional_confounds_by_shape():
     pos, neg = [0.1, 0.5, 0.9], [0.2, 0.4, 0.6]
     # Positive control: the same values as (n, 1) columns are fitted.
@@ -248,13 +242,6 @@ _POS = np.arange(5.0).reshape(-1, 1)  # 0..4
 _NEG = np.arange(1.0, 6.0).reshape(-1, 1)  # 1..5
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="an array passed as `reference` is unpacked by rows: two rows give a "
-    "silent SMD of -inf, any other count leaks '_as_groups() takes 2 positional "
-    "arguments'",
-)
 @pytest.mark.parametrize(
     "reference",
     [np.array([[0.0], [1.0]]), _POS],
@@ -334,16 +321,7 @@ _LABELLED = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 99, 99], dtype=object)
     [
         # Fixed by #46: a NaN label is one family.
         pytest.param(np.nan, id="nan"),
-        pytest.param(
-            None,
-            id="None",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=TypeError,
-                reason="a None group label leaks np.unique's \"'<' not supported "
-                "between instances of 'NoneType' and 'int'\"",
-            ),
-        ),
+        pytest.param(None, id="None"),
     ],
 )
 def test_a_missing_group_label_is_refused_or_counted_as_one_group(missing):
@@ -373,12 +351,6 @@ def _overlapping_but_disjoint(placed, start, end):
     return [c for c in placed if c.disjoint and c.start < end and start < c.end]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="sample_control_span takes a span written (end, start) as clear of "
-    "everything inside it and reports an overlapping control as disjoint",
-)
 def test_a_reversed_real_span_cannot_yield_an_overlapping_disjoint_control():
     # Positive control: the motif written (start, end). Over 100 seeds every
     # control is placed clear of it and none that says so overlaps it.
@@ -404,12 +376,6 @@ def test_a_reversed_real_span_cannot_yield_an_overlapping_disjoint_control():
     _require(bad == [], f"{len(bad)} of 100 controls overlap [10, 20) but say disjoint")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="a single (start, end) tuple passed as `spans` leaks 'cannot unpack "
-    "non-iterable int object', naming no argument",
-)
 def test_a_single_span_not_wrapped_in_a_list_is_refused_naming_spans():
     # Positive control: a list holding the one span.
     assert sample_control_span(30, 5, [(10, 20)], random.Random(0)) == sample_control_span(

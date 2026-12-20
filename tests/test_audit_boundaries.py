@@ -318,7 +318,9 @@ def test_balanced_is_inclusive_at_its_threshold():
     assert report(-0.1).balanced(0.1)
     assert not report(float(_UP(0.1, 1.0))).balanced(0.1)
     assert report(0.0).balanced(0.0)
-    with pytest.raises(ValueError, match=r"^m: matching did not balance 'x': \|SMD\| = 0\.100 "):
+    with pytest.raises(
+        ValueError, match=r"^m: matching did not balance 'x': \|SMD\| = 0\.10000000000000002 "
+    ):
         report(float(_UP(0.1, 1.0))).require_balanced(0.1, name="m")
 
 
@@ -425,12 +427,6 @@ def test_control_span_that_fills_the_sequence_or_touches_a_real_span():
         assert got == ControlSpan(start, 2, clear), start
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span treats an empty real span (s == e) as overlapping a "
-    "control that straddles it",
-)
 def test_an_empty_real_span_overlaps_no_control_span():
     # Positive control: a one-base real span at [2, 3) does overlap [1, 3).
     assert cc.sample_control_span(4, 2, [(2, 3)], _FixedDraw(1), attempts=1) == ControlSpan(
@@ -445,12 +441,6 @@ def test_an_empty_real_span_overlaps_no_control_span():
     assert got == ControlSpan(1, 2, True), got  # today: disjoint=False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span accepts a real span with end < start and lets a control "
-    "land inside it, reported disjoint",
-)
 def test_a_real_span_written_backwards_is_not_silently_ignored():
     # Positive control: the same span written forwards blocks a control inside it.
     assert cc.sample_control_span(10, 2, [(2, 6)], _FixedDraw(3), attempts=1) == ControlSpan(
@@ -506,12 +496,6 @@ def test_scalar_scores_are_one_observation_or_refused():
     assert cc.grouped_delta_ci(1.0, 0.0, "a", n=10, min_groups=1) == one
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="grouped_delta_ci refuses finite scores near the float maximum as 'needs "
-    "finite values': the mean of the deltas overflows",
-)
 def test_grouped_delta_is_units_invariant_up_to_the_float_maximum():
     groups = np.arange(5)
     ref = cc.grouped_delta_ci(_REAL, np.zeros(5), groups, n=50, seed=0)
@@ -529,12 +513,6 @@ def test_grouped_delta_is_units_invariant_up_to_the_float_maximum():
 # --- incremental validity ------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity leaks scikit-learn's '0 feature(s)' error for confound "
-    "arrays with no columns",
-)
 def test_incremental_validity_with_zero_confound_columns():
     rng = np.random.default_rng(0)
     y = np.r_[np.zeros(30), np.ones(30)].astype(int)

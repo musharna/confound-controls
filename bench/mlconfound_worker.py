@@ -49,5 +49,15 @@ def main(jobs_path: str, out_path: str) -> int:
     return 0
 
 
+def _cli(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Run mlconfound's partial confounder test.")
+    ap.add_argument("jobs_path", metavar="JOBS.npz")
+    ap.add_argument("out_path", metavar="OUT.json")
+    args = ap.parse_args(argv)
+    return main(args.jobs_path, args.out_path)
+
+
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    sys.exit(_cli())

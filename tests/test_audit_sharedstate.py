@@ -506,13 +506,6 @@ except TypeError as e:
 """
 
 
-@pytest.mark.xfail(
-    sys.version_info < (3, 11),
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="dinucleotide_shuffle accepts a tuple seed on Python 3.10, where "
-    "random.Random hashes it per process: the shuffle changes with PYTHONHASHSEED",
-)
 def test_a_seed_is_refused_or_shuffles_alike_in_every_process():
     # Positive control: an int seed is the same shuffle in every process.
     int_runs = {_in_child(_INT_SEED_CHILD.format(seq=SEQ), h) for h in (0, 1, 2)}

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import operator
 
 import numpy as np
+
+_SECOND = np.timedelta64(1, "s")
 
 
 def as_index(value, name: str) -> int:
@@ -157,3 +160,67 @@ def binary_classes(y: np.ndarray, name: str = "y"):
         )
     negative, positive = classes
     return negative, positive
+
+
+def as_float(values, name: str) -> np.ndarray:
+    """`values` as a float array, with every time read as a time.
+
+    For every confound about to be cast with `dtype=float`. numpy allows that
+    cast for datetime64 and timedelta64, and what it gives is a raw count of
+    the array's own unit: a missing date or duration (NaT) became -2**63, a
+    finite number the NaN/inf refusal never saw, and the same dates in days
+    and in seconds were compared as numbers 86400x apart. A time-zone-aware
+    column, which pandas hands over as an object array of Timestamps, could
+    not be cast at all and leaked float()'s TypeError.
+
+    Here a date or time is seconds since 1970-01-01 UTC (a time-zone-aware one
+    is read as its instant; a naive one, as numpy and pandas read it, as UTC),
+    a duration is seconds, and NaT is NaN, whether they come as a datetime64
+    or timedelta64 array or as cells of an object array (pandas Timestamp,
+    Timedelta and NaT, Python datetime, date and timedelta, numpy scalars).
+    Anything else is cast as before. A duration in months or years has no
+    length in seconds, so it is refused, by name.
+    """
+    cells = np.asarray(values)
+    if cells.dtype.kind in "mM":
+        return _seconds(cells, name)
+    if cells.dtype == object:
+        cells = np.array([_cell_seconds(cell, name) for cell in cells.flat], dtype=object).reshape(
+            cells.shape
+        )
+    return np.asarray(cells, dtype=float)
+
+
+def _seconds(times: np.ndarray, name: str) -> np.ndarray:
+    """A datetime64 array as seconds since the epoch, a timedelta64 one as seconds; NaT as NaN."""
+    unit, _ = np.datetime_data(times.dtype)
+    if times.dtype.kind == "M":
+        if unit in ("Y", "M", "generic"):
+            # Calendar units start on a day boundary, so this is exact.
+            times, unit = times.astype("M8[D]"), "D"
+        times = times - np.datetime64(0, unit)
+    elif unit in ("Y", "M"):
+        raise TypeError(
+            f"{name} holds durations in {'years' if unit == 'Y' else 'months'}, "
+            f"which have no fixed length in seconds; convert them to days or finer first"
+        )
+    return times / _SECOND
+
+
+def _cell_seconds(cell, name: str):
+    """One object-array cell as `_seconds` reads it if it is a time; otherwise unchanged."""
+    if hasattr(cell, "to_datetime64"):  # pandas Timestamp (aware -> UTC) and NaT
+        cell = cell.to_datetime64()
+    elif hasattr(cell, "to_timedelta64"):  # pandas Timedelta
+        cell = cell.to_timedelta64()
+    elif isinstance(cell, dt.datetime):
+        if cell.utcoffset() is not None:
+            cell = cell.astimezone(dt.timezone.utc).replace(tzinfo=None)
+        cell = np.datetime64(cell, "us")
+    elif isinstance(cell, dt.date):
+        cell = np.datetime64(cell, "D")
+    elif isinstance(cell, dt.timedelta):
+        cell = np.timedelta64(cell, "us")
+    if isinstance(cell, (np.datetime64, np.timedelta64)):
+        return float(_seconds(np.asarray(cell), name))
+    return cell

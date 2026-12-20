@@ -551,11 +551,6 @@ def test_every_exported_name_resolves_and_the_version_is_the_declared_one():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="require_balanced quotes the max before-SMD of ANY column as the worst column's own",
-)
 def test_the_balance_refusal_quotes_the_named_columns_own_smd_before_matching():
     df, _, conf = _study()
     anchor = _anchor(df, conf)
@@ -594,11 +589,6 @@ def test_format_battery_prints_a_battery_whose_spec_keys_are_not_strings():
     assert format_battery(results, anchor) == text
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="format_battery flags [IMBALANCED] at a fixed 0.1, not at the max_smd that accepted it",
-)
 def test_format_battery_does_not_flag_a_match_its_own_max_smd_accepted():
     df, prob = _shifted()
     anchor = _mann_whitney(df["label"], [prob[i] for i in df["id"]])

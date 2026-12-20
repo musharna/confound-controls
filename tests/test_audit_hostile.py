@@ -208,7 +208,7 @@ def test_format_strings_in_names_are_printed_literally(label):
     assert cc.format_battery({label: result}, 0.8).splitlines()[2] == f"  {label:18s} {tail}"
 
     report = cc.BalanceReport([label], [0.5], [0.05], [1.0], 10, 10)
-    assert report.format().splitlines()[1] == f"  {label}       0.500      0.050    1.000"
+    assert report.format().splitlines()[1] == f"  {label:8s}       0.500      0.050    1.000"
 
 
 @pytest.mark.parametrize(
@@ -286,11 +286,6 @@ def test_a_match_near_the_float_maximum_is_the_same_match(method):
     assert got == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="assert_ablation_changed_input uses allclose's absolute atol=1e-8, so an input "
-    "whose every value changed sign is 'identical' when its values are ~1e-9",
-)
 def test_the_ablation_guard_does_not_depend_on_the_units_of_the_input():
     real = np.array([1.0, 2.0, -3.0, 4.0])
     assert cc.assert_ablation_changed_input(real, -real) is None  # positive control
@@ -510,15 +505,7 @@ def test_the_resample_refusal_counts_each_class_whatever_its_label(call, prefix)
     "groups",
     [
         pytest.param(np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, np.nan, np.nan]), id="nan"),
-        pytest.param(
-            np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, None, None], dtype=object),
-            id="None",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="a None group label beside ints reaches np.unique's sort and leaks "
-                "numpy's TypeError; a NaN label is kept as one family since #46",
-            ),
-        ),
+        pytest.param(np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, None, None], dtype=object), id="None"),
     ],
 )
 def test_a_missing_group_label_is_refused_or_kept_as_one_group(groups):
@@ -532,11 +519,6 @@ def test_a_missing_group_label_is_refused_or_kept_as_one_group(groups):
     assert outcome.refused or outcome.value == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="sample_control_span never checks start < end, so a reversed span (15, 2) is "
-    "nearly invisible and a control inside [2, 15) is reported disjoint=True",
-)
 @pytest.mark.parametrize("kind", ["Random", "RandomState", "Generator"])
 def test_a_reversed_span_does_not_let_a_control_overlap_it(kind):
     def rng(seed):
@@ -629,11 +611,6 @@ def test_a_nan_max_ci_width_is_refused(call, wide, narrow):
 _RETRY_SEQ = "AGGACGCGGAGACCGAAGCGGCCGAAGAGCGAGAAGACACT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="retries reseed from seed + 7919 * k, which a float seed >= ~1e20 absorbs, so "
-    "every retry reuses one seed and 39 of 40 seeds come back unchanged (ints: 6)",
-)
 def test_a_large_float_seed_retries_with_fresh_draws():
     ints = [cc.dinucleotide_shuffle(_RETRY_SEQ, k) for k in range(1, 41)]
     assert sum(not r.changed for r in ints) == 6  # positive control
