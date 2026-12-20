@@ -20,7 +20,9 @@ import json
 import multiprocessing
 import os
 import signal
+import subprocess  # nosec B404 - runs only an executable this test writes; argv list, no shell
 import sys
+import tempfile
 import threading
 import time
 import tracemalloc
@@ -331,7 +333,7 @@ def _fake_rscript(tmp_path, monkeypatch, body: str) -> Path:
     return log
 
 
-# matchit.R's argv: script infile prefix treat covs caliper distance -> $3 is the prefix.
+# matchit.R's argv: script infile prefix treat caliper distance covs... -> $3 is the prefix.
 _MATCHIT_OK = """p="$3"
 printf 'treated,control\\na,b\\n' > "${p}_pairs.csv"
 printf 'id,distance\\na,0.75\\nb,0.25\\n' > "${p}_distance.csv"
@@ -459,11 +461,6 @@ def test_with_timeout_releases_child_and_fds_on_success_error_and_timeout(bench)
         _reap()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="with_timeout: a child that dies before reporting (OOM kill, segfault) raises "
-    "EOFError out of recv.recv() and is never joined, leaving a zombie",
-)
 def test_with_timeout_child_dying_without_a_result_is_reported_and_reaped(bench):
     _reap()
     kids = _children()
@@ -484,11 +481,6 @@ def test_with_timeout_child_dying_without_a_result_is_reported_and_reaped(bench)
         _reap()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="with_timeout: proc.kill() SIGKILLs only the forked child, so on timeout the "
-    "Rscript that run_matchit started keeps running, orphaned",
-)
 def test_with_timeout_on_timeout_also_stops_the_subprocess_its_child_started(
     bench, tmp_path, monkeypatch, isolated_tmp
 ):
@@ -517,11 +509,6 @@ def test_with_timeout_on_timeout_also_stops_the_subprocess_its_child_started(
         _reap()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="with_timeout: SIGKILL on timeout skips run_matchit's TemporaryDirectory "
-    "cleanup, leaving its directory and in.csv on disk",
-)
 def test_with_timeout_on_timeout_leaves_no_temp_dir(bench, tmp_path, monkeypatch, isolated_tmp):
     log = _fake_rscript(
         tmp_path, monkeypatch, 'test -n "$SLOW" && exec sleep 60\necho boom >&2\nexit 1\n'
@@ -537,6 +524,38 @@ def test_with_timeout_on_timeout_leaves_no_temp_dir(bench, tmp_path, monkeypatch
         assert os.listdir(isolated_tmp) == []
     finally:
         for p in (int(x) for x in log.read_text().split()):
+            if _running(p):
+                os.kill(p, signal.SIGKILL)
+        _reap()
+
+
+def test_with_timeout_stops_a_job_deaf_to_sigterm_and_removes_its_temp_files(
+    bench, tmp_path, isolated_tmp
+):
+    """The SIGKILL fallback: a job that ignores SIGTERM cannot run its own cleanup,
+    so its subprocess must die with it and its temp files must go anyway."""
+    deaf = _fake_exe(tmp_path / "bin", "deaf", 'trap "" TERM\necho "$$" >> "$1"\nexec sleep "$2"\n')
+    log = tmp_path / "pids"
+
+    def job(seconds):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "in.csv").write_text("id\n")
+            subprocess.run([str(deaf), str(log), seconds], check=True)  # nosec B603 - test's own exe
+
+    pids: list[int] = []
+    try:
+        # Positive control: the same deaf job, done inside its budget, is reported.
+        secs, err = bench.with_timeout(lambda: job("0"), 30)
+        assert (type(secs), err, os.listdir(isolated_tmp)) == (float, None, [])
+
+        secs, err = bench.with_timeout(lambda: job("60"), 1)
+        assert (secs, err) == (None, "timeout: killed after 1 s")
+        pids = [int(x) for x in log.read_text().split()]
+        time.sleep(0.2)
+        assert ([_running(p) for p in pids], os.listdir(isolated_tmp)) == ([False, False], [])
+    finally:
+        for p in pids:
             if _running(p):
                 os.kill(p, signal.SIGKILL)
         _reap()

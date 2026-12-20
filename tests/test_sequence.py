@@ -1,6 +1,7 @@
 """Sequence ablation: the shuffle, the span controls, and the cluster bootstrap."""
 
 import decimal
+import itertools
 import random
 import re
 import subprocess
@@ -468,16 +469,64 @@ def test_the_silent_fallback_case_is_not_rare_on_real_spans():
     """Measured, not assumed.
 
     The source called the identity fallback "rare" in a comment and returned it
-    silently. On this real 29-mer, knocking out [8:20] leaves the span UNCHANGED
-    for 2 of the first 8 seeds -- so a study looping over instances with
-    sequential seeds gets inert knockouts at a rate nothing was reporting.
+    silently. On this real 29-mer, knocking out [10:20] leaves the span UNCHANGED
+    for 1 of the first 8 seeds, after all 50 attempts -- so a study looping over
+    instances with sequential seeds gets inert knockouts at a rate nothing was
+    reporting. ([8:20] was pinned here at seeds 2 and 3, but those were walks
+    that rebuilt the input and stopped with attempts unspent; they now retry.)
     """
-    outcomes = {s: knockout_span(SEQ, 8, 20, seed=s).changed for s in range(8)}
-    unchanged = [s for s, ch in outcomes.items() if not ch]
-    assert unchanged == [2, 3], outcomes
+    outcomes = {s: knockout_span(SEQ, 10, 20, seed=s) for s in range(8)}
+    unchanged = [s for s, ko in outcomes.items() if not ko.changed]
+    assert unchanged == [7], outcomes
+    assert outcomes[7].attempts == 50
     for s in unchanged:
         with pytest.raises(ValueError, match="returned the input unchanged"):
-            knockout_span(SEQ, 8, 20, seed=s).require_changed()
+            knockout_span(SEQ, 10, 20, seed=s).require_changed()
+
+
+def _walks_with_the_counts_of(seq: str) -> int:
+    """How many strings share seq's first base and dinucleotide counts, by search."""
+    left = dinucleotide_counts(seq)
+
+    def walks(cur: str, steps: int) -> int:
+        if steps == 0:
+            return 1
+        found = 0
+        for pair in [p for p in left if p[0] == cur and left[p]]:
+            left[pair] -= 1
+            found += walks(pair[1], steps - 1)
+            left[pair] += 1
+        return found
+
+    return walks(seq[0], len(seq) - 1)
+
+
+def test_an_unchanged_shuffle_is_one_no_other_walk_could_change_on_every_short_sequence():
+    # Every sequence of 3 to 7 bases over ACG and 3 to 5 over ACGT. A walk that
+    # rebuilds the input used to end the retry loop at once, so a sequence with
+    # other walks came back unchanged with attempts unspent; and one with no
+    # other walk must still stop there, not spend every attempt looking.
+    seqs = [
+        "".join(t)
+        for alphabet, longest in (("ACG", 7), ("ACGT", 5))
+        for n in range(3, longest + 1)
+        for t in itertools.product(alphabet, repeat=n)
+    ]
+    only_walk = 0
+    for seq in seqs:
+        n_walks = _walks_with_the_counts_of(seq)
+        for seed in range(3):
+            out = dinucleotide_shuffle(seq, seed)
+            if n_walks == 1:
+                only_walk += 1
+                assert (out.sequence, out.changed) == (seq, False), (seq, seed, out)
+                assert out.attempts < 50, (seq, seed, out)
+            else:
+                assert out.changed or out.attempts == 50, (seq, seed, n_walks, out)
+    # Positive control: the search counts by hand-checked cases, and both kinds occur.
+    assert [_walks_with_the_counts_of(s) for s in ("ACA", "AACA", "ACGT", "ACACA")] == [1, 2, 1, 1]
+    assert _walks_with_the_counts_of("ACAGA") == 2  # ACAGA, AGACA
+    assert 0 < only_walk < 3 * len(seqs)
 
 
 def test_control_span_rejects_a_span_longer_than_the_sequence():
@@ -729,8 +778,10 @@ def test_dinucleotide_counts_are_counted_by_hand():
         # The whole sequence is the same draw as shuffling it directly.
         (0, 29, 1, ShuffleResult("ACACGCGTGTTGTTAACATTAGGCGCACG", True, 3)),
         # An inner shuffle that came back unchanged is reported unchanged, with
-        # the attempts it took, not dressed up as a knockout.
-        (0, 12, 3, ShuffleResult(SEQ, False, 3)),
+        # the attempts it took, not dressed up as a knockout. ACGTTGCA has one
+        # walk, itself, found on attempt 5. ((0, 12, 3) was pinned here at 3
+        # attempts, but that span reshuffles: the walk had rebuilt the input.)
+        (4, 12, 0, ShuffleResult(SEQ, False, 5)),
     ],
     ids=["from-first-base", "to-last-base", "whole-sequence", "inner-unchanged"],
 )

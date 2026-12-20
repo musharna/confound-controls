@@ -30,7 +30,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
-from ._checks import as_index, refuse_complex, require_threshold
+from ._checks import as_float, as_index, refuse_complex, require_threshold
 
 ADDS = "adds-signal"
 HARMS = "harms"
@@ -147,6 +147,16 @@ def paired_delta_auroc(
 
 
 def _fit_predict(X_train, y_train, X_test, seed: int = 42):
+    # StandardScaler squares each column's raw deviations: below ~1e-162 the
+    # variance underflows to 0 and the column is left unscaled, above ~1e154 it
+    # overflows to inf and the column is zeroed, so a predictive feature in
+    # tiny or huge units read as no-added-signal. In units of the largest power
+    # of two at or below each training column's largest magnitude, every value
+    # is under 1 in magnitude and the squares stay in range. A power of two
+    # divides exactly, so ordinary data give the same predictions bit for bit;
+    # a NaN or infinite column gets exponent 0 and reaches scikit-learn as is.
+    exponent = np.frexp(np.abs(X_train).max(axis=0, initial=0.0))[1]
+    X_train, X_test = np.ldexp(X_train, -exponent), np.ldexp(X_test, -exponent)
     scaler = StandardScaler().fit(X_train)
     model = LogisticRegression(class_weight="balanced", max_iter=2000, random_state=seed)
     model.fit(scaler.transform(X_train), y_train)
@@ -185,8 +195,8 @@ def incremental_validity(
     ):
         refuse_complex(values, name)
 
-    X_train_confounds = np.asarray(X_train_confounds, dtype=float)
-    X_test_confounds = np.asarray(X_test_confounds, dtype=float)
+    X_train_confounds = as_float(X_train_confounds, "X_train_confounds")
+    X_test_confounds = as_float(X_test_confounds, "X_test_confounds")
     feature_train = np.asarray(feature_train, dtype=float)
     feature_test = np.asarray(feature_test, dtype=float)
     # One feature: one value per row. Flattening a (rows, 2) feature gave it
@@ -200,11 +210,31 @@ def incremental_validity(
             )
     feature_train = feature_train.reshape(-1, 1)
     feature_test = feature_test.reshape(-1, 1)
+    # The question is what the feature adds BEYOND the confounds; with no
+    # confound columns there is no base model, and scikit-learn's "0
+    # feature(s)" error named neither argument.
+    for name, values in (
+        ("X_train_confounds", X_train_confounds),
+        ("X_test_confounds", X_test_confounds),
+    ):
+        if values.ndim == 2 and values.shape[1] == 0:
+            raise ValueError(
+                f"{name} has no columns (shape {values.shape}); incremental validity "
+                f"needs at least one confound to measure the feature against"
+            )
+    # y_train was handed to scikit-learn unchecked, whose "inconsistent
+    # numbers of samples: [20, 19]" named neither y_train nor the function.
+    y_train = np.asarray(y_train)
+    n_labels = y_train.shape[0] if y_train.ndim else "a scalar"
 
     if X_train_confounds.shape[0] != feature_train.shape[0]:
         raise ValueError(
             f"train rows differ: confounds={X_train_confounds.shape[0]}, "
             f"feature={feature_train.shape[0]}"
+        )
+    if n_labels != X_train_confounds.shape[0]:
+        raise ValueError(
+            f"train rows differ: confounds={X_train_confounds.shape[0]}, y_train={n_labels}"
         )
     if X_test_confounds.shape[0] != feature_test.shape[0]:
         raise ValueError(

@@ -20,7 +20,7 @@ Nothing is read from disk and nothing is written to it.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -44,6 +44,17 @@ class ConfoundResult:
     unmatched_positions: list = field(default_factory=list)
     # None only on results built by hand; `evaluate_confound` always fills it.
     balance: BalanceReport | None = None
+    # The |SMD| bar `balance` is judged at when the result is reported: the
+    # `max_smd` the match was accepted at, or the conventional 0.1 when it was
+    # only reported (`max_smd=None`). format_battery judged every result at a
+    # fixed 0.1, so a match the caller accepted at 0.2 printed as IMBALANCED.
+    # A setting, not a measurement, so an InitVar kept as a plain attribute
+    # rather than a field: the same match accepted at another bar compares
+    # equal, and the result's fields (and so its asdict record) are unchanged.
+    smd_threshold: InitVar[float] = 0.1
+
+    def __post_init__(self, smd_threshold: float) -> None:
+        object.__setattr__(self, "smd_threshold", smd_threshold)
 
 
 def _missing_or_infinite(score) -> bool:
@@ -225,6 +236,7 @@ def evaluate_confound(
         match_selective=match.selective,
         unmatched_positions=list(match.unmatched_positions),
         balance=balance,
+        **({} if max_smd is None else {"smd_threshold": max_smd}),
     )
 
 
@@ -270,7 +282,7 @@ def format_battery(results: Mapping[str, ConfoundResult], anchor: float) -> str:
         )
         if not r.match_selective:
             flag += "  [VACUOUS CONTROL: whole pool used]"
-        if r.balance is not None and not r.balance.balanced():
+        if r.balance is not None and not r.balance.balanced(r.smd_threshold):
             flag += f"  [IMBALANCED: max |SMD| = {r.balance.max_abs_smd_after:.3f}]"
         lines.append(
             # !s: a battery may be keyed by any hashable (run_battery takes an

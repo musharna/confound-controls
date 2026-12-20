@@ -715,28 +715,13 @@ def _grouped_fixture():
 _FAMILIES = ["f0", "f0", "f1", "f1", "f2", "f2", "f3", "f3", "f4", "f4"]
 
 
-_MISSING_LABEL_IN_STR_IDS = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="grouped_delta_ci leaks np.unique's sort TypeError on NaN/None among str group ids",
-)
-
-
 @pytest.mark.parametrize(
     "groups",
     [
         # Fixed on master: a float NaN label is now one group, as a real label is.
         pytest.param(np.r_[np.repeat(np.arange(5.0), 2), np.nan, np.nan], id="float-nan"),
-        pytest.param(
-            pd.Series([*_FAMILIES, np.nan, np.nan]).to_numpy(),
-            id="pandas-object-nan",
-            marks=_MISSING_LABEL_IN_STR_IDS,
-        ),
-        pytest.param(
-            np.array([*_FAMILIES, None, None], dtype=object),
-            id="object-none",
-            marks=_MISSING_LABEL_IN_STR_IDS,
-        ),
+        pytest.param(pd.Series([*_FAMILIES, np.nan, np.nan]).to_numpy(), id="pandas-object-nan"),
+        pytest.param(np.array([*_FAMILIES, None, None], dtype=object), id="object-none"),
     ],
 )
 def test_grouped_delta_ci_answers_for_a_missing_group_label(groups):
@@ -763,11 +748,6 @@ def test_dinucleotide_shuffle_refuses_a_negative_number_of_attempts():
     assert str(value) == "attempts must be 0 or more, got -1"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="assert_ablation_changed_input calls a full permutation of values < 1e-8 identical",
-)
 def test_a_permutation_of_small_values_is_not_called_identical():
     real = np.array([1e-9, 2e-9, 3e-9, 4e-9])  # e.g. nanomolar concentrations
     shuffled = real[::-1].copy()
@@ -831,11 +811,6 @@ def test_recovery_refuses_an_anchor_that_is_not_an_auroc():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="require_complete says the pool ran out when a caliper left negatives unused",
-)
 def test_require_complete_does_not_blame_the_pool_when_the_caliper_dropped_a_positive():
     # Positive control: two positives, one negative -- the pool really runs out.
     exhausted = cc.match_negatives([[0.0], [1.0]], ["a"], [[0.0]])
@@ -853,11 +828,6 @@ def test_require_complete_does_not_blame_the_pool_when_the_caliper_dropped_a_pos
     assert "the negative pool ran out" not in str(exc.value), str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="propensity_logit leaks numpy's broadcast error on a 1-D (single-confound) input",
-)
 def test_propensity_logit_answers_for_one_confound_given_as_a_flat_vector():
     pos, neg = [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]
     # Positive control: as columns the fit has a closed form, log(n_pos/n_neg) per level.

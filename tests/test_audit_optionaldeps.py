@@ -338,15 +338,6 @@ def test_bench_reports_every_absent_tool_by_name_and_runs_the_present_ones(
     assert "Not run:" not in bench.render(res)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason=(
-        "bench/run.py availability() catches only ImportError, so a competitor that is "
-        "installed but raises anything else on import (numpy ABI ValueError) aborts the "
-        "whole benchmark instead of being reported as not run"
-    ),
-)
 def test_bench_reports_a_tool_that_breaks_on_import_instead_of_aborting(
     bench, tools_absent, tmp_path, monkeypatch
 ):
@@ -444,15 +435,6 @@ def test_bench_runs_mlconfound_in_its_own_interpreter_and_says_why_when_it_canno
 
 
 @posix_only
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "bench/run.py availability() calls mlconfound available whenever "
-        "bench/.venv-mlconfound/bin/python exists, without importing mlconfound there, so "
-        "a venv whose install failed is scored and main() dies with RuntimeError after task 1"
-    ),
-)
 def test_bench_reports_a_mlconfound_venv_without_mlconfound_as_not_run(
     bench, tmp_path, monkeypatch
 ):

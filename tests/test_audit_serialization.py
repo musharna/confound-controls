@@ -214,12 +214,6 @@ def test_confound_result_yaml_round_trip():
         yaml.safe_dump({"ci": r.ci})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="BalanceReport stores a fresh float('nan') variance ratio for a 0/1 confound, "
-    "so a ConfoundResult != its own deterministic rerun or its pickle round trip",
-)
 def test_confound_result_with_a_binary_confound_equals_its_rerun_and_its_pickle():
     df, probs = _frame()
     # Positive control: a continuous confound -- the idiom the suite already relies
@@ -442,12 +436,6 @@ def test_grouped_delta_ci_with_a_missing_numeric_group_label():
     _refused_by_name_or_every_row_kept(back["real"], back["ko"], back["family"].to_numpy())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="grouped_delta_ci: a missing cell among str group labels (NaN/None from CSV) "
-    "leaks np.unique's TypeError '<' not supported between float and str",
-)
 def test_grouped_delta_ci_with_a_missing_text_group_label():
     real, ko, family = _grouped_inputs()
     ok = cc.grouped_delta_ci(real, ko, np.array(family), n=300)

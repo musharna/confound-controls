@@ -27,6 +27,7 @@ which reads as the hypothesis surviving.
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 
 import numpy as np
@@ -127,6 +128,31 @@ def _same_cell(r, a) -> bool:
     return _is_missing_cell(r) and _is_missing_cell(a)
 
 
+def _instant(x):
+    """An aware datetime as one that compares by instant; anything else as is.
+
+    Python compares two datetimes that share a tzinfo on the wall clock and
+    ignores `fold` (PEP 495), so 01:30 EDT and 01:30 EST on the night clocks go
+    back -- an hour apart -- compare equal. With its own offset as a fixed zone
+    the wall clock IS the instant. Every other cell, a naive datetime included,
+    is returned unchanged.
+    """
+    if isinstance(x, dt.datetime) and x.tzinfo is not None:
+        offset = x.utcoffset()
+        if offset is not None:
+            return x.replace(tzinfo=dt.timezone(offset))
+    return x
+
+
+def _as_instants(a: np.ndarray) -> np.ndarray:
+    """`a` with each aware datetime cell replaced by `_instant` of it."""
+    out = np.empty(a.shape, dtype=object)
+    flat = out.reshape(-1)
+    for i, x in enumerate(a.flat):
+        flat[i] = _instant(x)
+    return out
+
+
 def _identical(real: np.ndarray, ablated: np.ndarray) -> bool:
     if real.shape != ablated.shape:
         return False
@@ -138,7 +164,12 @@ def _identical(real: np.ndarray, ablated: np.ndarray) -> bool:
     if set(kinds) <= set("biufc") and set(kinds) & set("fc"):
         # equal_nan=True: NaN != NaN by default, so two IDENTICAL arrays
         # containing NaN slipped past the guard built to catch identical input.
-        return bool(np.allclose(real, ablated, equal_nan=True))
+        # atol=0: allclose's default absolute tolerance (1e-8) is in the
+        # caller's units, so a full permutation of values below ~1e-8 read as
+        # "identical". Float noise is relative; only the relative tolerance is.
+        return bool(np.allclose(real, ablated, rtol=1e-5, atol=0.0, equal_nan=True))
+    if "O" in kinds:
+        real, ablated = _as_instants(real), _as_instants(ablated)
     # The same hole on the exact path: NaT, and a NaN held in an object
     # array (how pandas stores a missing value in an object column), are
     # unequal to themselves too, so identical inputs holding one compared

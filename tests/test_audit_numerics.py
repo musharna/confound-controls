@@ -253,11 +253,6 @@ def _incremental_data():
     return conf_train, conf_test, feat_train, feat_test, y
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity: StandardScaler squares the feature's raw deviations; a predictive feature in tiny/huge units reads as no-added-signal",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize("k", [-560, 520], ids=["tiny-units", "huge-units"])
 def test_incremental_validity_does_not_depend_on_the_features_units(k):
@@ -284,11 +279,6 @@ def test_incremental_validity_does_not_depend_on_the_features_units(k):
 # --- ablation.py: allclose's absolute tolerance is in the caller's units ----
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="assert_ablation_changed_input: np.allclose's atol=1e-8 refuses a real permutation of values below ~1e-8",
-)
 def test_a_permutation_is_a_change_at_any_scale():
     real = np.array([1.0, 2.0, 3.0])
     # Positive controls: in unit scale the permutation passes, and float noise
@@ -311,11 +301,6 @@ def test_a_permutation_is_a_change_at_any_scale():
 # --- sequence.py: grouped_delta_ci ----------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="grouped_delta_ci: d.mean() overflows for finite deltas near float max and the result is refused as non-finite",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_grouped_delta_of_finite_scores_near_float_max_is_finite():
     groups = np.arange(10)
@@ -355,11 +340,6 @@ def test_a_nan_group_label_is_refused_or_resampled_not_a_key_error():
 _RETRY_SEQ = "AGACACCCGCAACACCGAGCCGAGACAAAGGACGACGAGACCGACAGACCACGGAAGGCAT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="dinucleotide_shuffle: retries reseed with base + 7919*k, which rounds back to base for float seeds above ~2**72",
-)
 def test_retries_of_a_large_float_seed_draw_fresh_states():
     # Positive control: integer seeds retry with fresh states and most of
     # them reach a changed shuffle within 50 attempts.

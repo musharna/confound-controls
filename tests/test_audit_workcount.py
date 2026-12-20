@@ -554,13 +554,6 @@ def test_shift_counting_list_tells_a_front_pop_from_a_back_pop():
     assert (xs.pop(-1), _ShiftCountingList.shifted) == (2, 3)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "dinucleotide_shuffle walks the Eulerian path with list.pop(0), "
-        "so a shuffle of n bases moves O(n**2) list elements"
-    ),
-)
 def test_the_eulerian_walk_moves_a_linear_number_of_list_elements(monkeypatch):
     # sequence.py:183 takes each next base with `edges[cur].pop(0)`, which
     # shifts the rest of that base's successor list: about n**2 / 8 element

@@ -232,8 +232,8 @@ absent — which reads as the model _surviving_ it:
 
 - the dinucleotide shuffle ended `return seq` on failure, so an un-shuffleable
   span came back **unchanged** — a knockout that knocked nothing out. The
-  comment called this "rare"; measured on a real 29-mer, knocking out `[8:20]`
-  leaves it unchanged for **2 of the first 8 seeds**.
+  comment called this "rare"; measured on a real 29-mer, knocking out `[10:20]`
+  leaves it unchanged for **13 of the first 100 seeds**.
 - the control-span sampler tried 50 times to avoid the real motif spans, then
   returned an overlapping start regardless — a partial real knockout posing as
   the negative control it is compared against.
