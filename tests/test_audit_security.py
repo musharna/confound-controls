@@ -367,11 +367,6 @@ def load(text):
 
 
 @needs_hook
-@pytest.mark.xfail(
-    strict=True,
-    reason="scripts/guardrails-hooks.py:56-63 matches the caught name literally, so "
-    "`from xml.etree.ElementTree import ParseError as E; except E:` is not flagged",
-)
 def test_defusedxml_hook_flags_parseerror_under_an_alias(tmp_path):
     # Positive controls: the plain spelling is flagged, a handler that covers
     # DefusedXmlException is not.
