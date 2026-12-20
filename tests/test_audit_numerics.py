@@ -253,11 +253,6 @@ def _incremental_data():
     return conf_train, conf_test, feat_train, feat_test, y
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity: StandardScaler squares the feature's raw deviations; a predictive feature in tiny/huge units reads as no-added-signal",
-)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize("k", [-560, 520], ids=["tiny-units", "huge-units"])
 def test_incremental_validity_does_not_depend_on_the_features_units(k):

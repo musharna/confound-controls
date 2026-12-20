@@ -527,12 +527,6 @@ def test_grouped_delta_is_units_invariant_up_to_the_float_maximum():
 # --- incremental validity ------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity leaks scikit-learn's '0 feature(s)' error for confound "
-    "arrays with no columns",
-)
 def test_incremental_validity_with_zero_confound_columns():
     rng = np.random.default_rng(0)
     y = np.r_[np.zeros(30), np.ones(30)].astype(int)

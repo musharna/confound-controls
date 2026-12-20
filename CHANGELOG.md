@@ -617,6 +617,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   except for the concatenation axis must match exactly"). It now raises the
   `ValueError` `match_negatives` already raised for this input (`confound
   count differs: positives have 2, negatives have 1`).
+- `incremental_validity` reported a predictive feature (or confound) as
+  `no-added-signal` when its values were below ~1e-162 or above ~1e154 in
+  magnitude: `StandardScaler` squares raw deviations, so the variance
+  underflowed to 0 (column left unscaled) or overflowed to inf (column
+  zeroed). Each column is now first divided by a power of two, which is
+  exact, so results for ordinary data are unchanged bit for bit and a
+  feature in 2**-560 or 2**520 units gives the same result as in its own.
+- `incremental_validity` leaked scikit-learn's `Found input variables with
+  inconsistent numbers of samples` for a `y_train` whose length differs from
+  the training rows, and its `Found array with 0 feature(s)` for confound
+  arrays with no columns. It now raises `ValueError: train rows differ:
+  confounds=20, y_train=19` and `ValueError: X_train_confounds has no columns
+  (shape (60, 0)); ...` respectively.
 - The benchmark (`bench/run.py`, `bench/matchit.R`): `matchit.R` built its
   formula with `reformulate()`, which parses the names it is given, so a
   treatment or covariate column name ran as R code in `Rscript`, and the

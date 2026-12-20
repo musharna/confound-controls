@@ -1642,13 +1642,6 @@ def test_incremental_validity_refuses_a_multi_column_feature_by_name(shape):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity does not check y_train against the training rows; scikit-learn's "
-    "'Found input variables with inconsistent numbers of samples: [20, 19]' leaks without naming "
-    "y_train",
-)
 def test_incremental_validity_refuses_a_short_y_train_by_name():
     data = list(_incremental_data())
     assert cc.incremental_validity(*data, n=20).verdict == cc.ADDS
