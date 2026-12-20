@@ -845,11 +845,6 @@ def test_propensity_logit_answers_for_one_confound_given_as_a_flat_vector():
     assert kind == "refused" or ok, (kind, value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="match_negatives leaks Python's TypeError for a non-numeric caliper",
-)
 def test_match_negatives_refuses_a_non_numeric_caliper_by_name():
     pos, ids, neg = [[0.0], [1.0]], ["a", "b", "c"], [[0.0], [2.0], [1.1]]
     # Positive control: the numeric caliper.

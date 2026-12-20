@@ -473,12 +473,6 @@ _TIE_NEG = np.array(
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="match_negatives gives a different result (tie-breaks, distance bits) for the "
-    "same values in column-major order (a DataFrame, or evaluate_confound's to_numpy()): "
-    "_spread's column std differs in the last bit with memory layout (matching.py:143)",
-)
 @pytest.mark.parametrize("method", ["nearest", "propensity"])
 def test_a_match_does_not_depend_on_the_memory_layout_of_its_confounds(method):
     ids = [f"n{i}" for i in range(len(_TIE_NEG))]

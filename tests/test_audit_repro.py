@@ -472,13 +472,6 @@ def test_evaluate_confound_column_set_is_refused_or_reproducible_across_hash_see
     assert len(set(as_set.values())) == 1, as_set
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "match_negatives(neg_ids=<set>) pairs ids with neg_vecs rows in hash order, "
-        "so matched_ids name different negatives in each process"
-    ),
-)
 def test_match_negatives_id_set_is_refused_or_reproducible_across_hash_seeds():
     # Positive control: the same ids as a list reproduce in every child, and
     # match this process.

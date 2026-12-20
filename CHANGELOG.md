@@ -131,6 +131,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `format_battery` flags against that. With `max_smd=None`, and on a result
   built by hand, the bar is 0.1 as before. The result's fields, equality and
   `asdict` record are unchanged.
+- `match_negatives` asked for O(n_pos**2) neighbours when negatives were tied
+  on the confounds (a 0/1 flag, a batch label, any repeated row): every equal
+  negative was its own KD-tree point, so positive i stepped past the i copies
+  already taken, and 10,000 positives on a binary confound took ~15 s. The
+  tree now holds each distinct negative once, with a count of free copies, and
+  a positive takes the free copy listed first: one neighbour per positive on a
+  tied confound. Which of several equal negatives is taken can therefore
+  differ from 0.4.0, which followed scipy's internal tie order; the distances,
+  and every match on negatives that are all distinct, are unchanged.
+- `match_negatives` gave a different result for the same confound values in
+  column-major memory order (a DataFrame's `.to_numpy()`,
+  `np.asfortranarray`): numpy sums a contiguous column pairwise and a strided
+  one row by row, so the standardised confounds, the propensity logits and
+  then tie-breaks differed in the last bit. The standardisation now always
+  reduces a row-major copy.
+- `match_negatives` leaked Python's `TypeError: '>' not supported between
+  instances of 'str' and 'int'` for a caliper given as a `str` (as read from a
+  config file or command line), and took a one-element list or array as a
+  caliper. A caliper that is not a real number now raises `TypeError: caliper
+  must be a real number or None, got ...`; every real type it took before (a
+  Fraction, a numpy scalar, a 0-d array) is still a caliper.
+- `match_negatives` accepted the same id for two negatives and reported it
+  matched twice, so a lookup by id could not tell them apart; it now raises
+  `ValueError: neg_ids has duplicate ids [...]`. It also paired a `set` of ids
+  with `neg_vecs` rows in hash order, so a matched id named a different
+  negative in each process; a `set` or `frozenset` is now refused with a
+  `TypeError`, and so is an id that cannot be hashed.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the

@@ -200,12 +200,6 @@ def test_an_auroc_interval_in_percent_is_refused_at_construction():
 # match_negatives / propensity_logit
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="match_negatives accepts duplicate neg_ids and reports one id matched "
-    "twice, so a lookup by id cannot tell the two negatives apart",
-)
 def test_duplicate_negative_ids_are_refused():
     pos = [[0.0], [1.0]]
     neg = [[0.0], [1.0], [5.0]]

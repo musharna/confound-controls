@@ -423,11 +423,6 @@ def test_a_non_positive_caliper_is_refused_with_its_value(caliper, shown):
     assert (unlimited.matched_ids, unlimited.caliper) == (["a"], float("inf"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a str caliper leaks Python's \"'>' not supported between instances of "
-    "'str' and 'int'\", which does not name caliper",
-)
 def test_a_string_caliper_is_refused_by_name():
     assert match_negatives([[0.0]], ["a", "b"], [[0.0], [1.0]], caliper=0.2).matched_ids == ["a"]
     with pytest.raises((TypeError, ValueError), match="caliper"):
