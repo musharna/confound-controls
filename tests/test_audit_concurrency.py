@@ -442,12 +442,6 @@ def test_a_refused_control_span_leaves_the_callers_prng_where_it_was(make_rng, r
     assert read_state(rng) != start
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=Reproduced,
-    reason="sample_control_span unpacks `spans` only after drawing, so a refused call "
-    "advances the caller's PRNG and a corrected retry is not the clean run",
-)
 def test_a_malformed_span_is_refused_before_the_callers_prng_is_drawn_from():
     rng = np.random.default_rng(11)
     start = repr(rng.bit_generator.state)

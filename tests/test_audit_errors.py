@@ -1424,12 +1424,6 @@ def test_dinucleotide_shuffle_refuses_a_negative_attempt_count(attempts):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span accepts a negative attempts budget and silently makes one fallback "
-    "draw, where dinucleotide_shuffle now refuses one ('attempts must be 0 or more')",
-)
 @pytest.mark.parametrize("attempts", [-1, -3])
 def test_sample_control_span_refuses_a_negative_attempt_count(attempts):
     # Positive control: attempts=0 is master's "one fallback draw, reported as
@@ -1448,12 +1442,6 @@ def test_sample_control_span_refuses_a_negative_attempt_count(attempts):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span takes a reversed span (end < start) without a word and reports a "
-    "control that lies inside it as disjoint",
-)
 def test_sample_control_span_refuses_a_reversed_span():
     # Forward, [0, 20) pushes the control to start 20.
     assert cc.sample_control_span(30, 10, [(0, 20)], np.random.RandomState(0)) == cc.ControlSpan(
@@ -1471,13 +1459,6 @@ def test_sample_control_span_refuses_a_reversed_span():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span does not check `spans`: a bare (start, end) pair leaks "
-    '"cannot unpack non-iterable int object" and None leaks "\'NoneType\' object is not '
-    'iterable", neither naming spans',
-)
 @pytest.mark.parametrize("spans", [(10, 20), None], ids=["flat-pair", "none"])
 def test_sample_control_span_refuses_malformed_spans_by_name(spans):
     assert cc.sample_control_span(30, 10, [(10, 20)], np.random.RandomState(0)).disjoint

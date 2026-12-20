@@ -391,12 +391,6 @@ def _overlapping_but_disjoint(placed, start, end):
     return [c for c in placed if c.disjoint and c.start < end and start < c.end]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="sample_control_span takes a span written (end, start) as clear of "
-    "everything inside it and reports an overlapping control as disjoint",
-)
 def test_a_reversed_real_span_cannot_yield_an_overlapping_disjoint_control():
     # Positive control: the motif written (start, end). Over 100 seeds every
     # control is placed clear of it and none that says so overlaps it.
@@ -422,12 +416,6 @@ def test_a_reversed_real_span_cannot_yield_an_overlapping_disjoint_control():
     _require(bad == [], f"{len(bad)} of 100 controls overlap [10, 20) but say disjoint")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="a single (start, end) tuple passed as `spans` leaks 'cannot unpack "
-    "non-iterable int object', naming no argument",
-)
 def test_a_single_span_not_wrapped_in_a_list_is_refused_naming_spans():
     # Positive control: a list holding the one span.
     assert sample_control_span(30, 5, [(10, 20)], random.Random(0)) == sample_control_span(

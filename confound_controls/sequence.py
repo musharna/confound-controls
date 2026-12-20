@@ -279,6 +279,47 @@ def _draw_start(rng, lo: int, hi: int) -> int:
     )
 
 
+def _as_spans(spans) -> list[tuple[int, int]]:
+    """`spans` as a list of (start, end) int pairs with start < end, or an
+    error that names `spans`.
+
+    `_clear` assumes exactly that, and the source only listed `spans` and left
+    unpacking to `_clear`, after the first draw. So a bare (start, end) pair,
+    None or BED strings leaked Python's own error, naming nothing, from a
+    call that had already drawn from the caller's PRNG; and a span written
+    (end, start) passed `_clear` for nearly every start, so a control inside
+    it came back disjoint=True. An empty span (start == end) is refused like
+    knockout_span refuses one: whether it is a point to avoid or nothing is
+    the caller's call.
+    """
+    try:
+        items = list(spans)
+    except TypeError:
+        raise TypeError(
+            f"spans must be an iterable of (start, end) pairs, got {type(spans).__name__} {spans!r}"
+        ) from None
+    pairs = []
+    for i, span in enumerate(items):
+        hint = f"spans[{i}] must be a (start, end) pair, got {span!r}"
+        try:
+            s, e = span
+        except TypeError as err:
+            raise TypeError(
+                f"{hint} ({err}); wrap a single span in a list: [(start, end)]"
+            ) from None
+        except ValueError as err:
+            raise ValueError(f"{hint} ({err})") from None
+        s = as_index(s, f"spans[{i}] start")
+        e = as_index(e, f"spans[{i}] end")
+        if s >= e:
+            raise ValueError(
+                f"spans[{i}] is [{s}, {e}), which is "
+                f"{'empty' if s == e else 'reversed'}; a real span needs start < end"
+            )
+        pairs.append((s, e))
+    return pairs
+
+
 def sample_control_span(length: int, total: int, spans, rng, attempts: int = 50) -> ControlSpan:
     """Place a length-matched control span avoiding every real span.
 
@@ -292,6 +333,10 @@ def sample_control_span(length: int, total: int, spans, rng, attempts: int = 50)
     length = as_index(length, "length")
     total = as_index(total, "total")
     attempts = as_index(attempts, "attempts")
+    # As dinucleotide_shuffle: a negative budget skipped the loop and came back
+    # as one unreported fallback draw.
+    if attempts < 0:
+        raise ValueError(f"attempts must be 0 or more, got {attempts}")
     if total <= 0:
         raise ValueError(f"control span length must be positive, got {total}")
     if total > length:
@@ -300,7 +345,8 @@ def sample_control_span(length: int, total: int, spans, rng, attempts: int = 50)
             f"so no placement fits; the source clamped the range and returned a "
             f"span running off the end, flagged as if it were valid."
         )
-    spans = list(spans)
+    # Before the first draw, so a refused call leaves the caller's PRNG as it was.
+    spans = _as_spans(spans)
     max_start = length - total  # INCLUSIVE: a span may sit flush at the end
 
     def _clear(st: int) -> bool:
