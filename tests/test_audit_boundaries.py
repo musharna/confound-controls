@@ -190,27 +190,13 @@ def test_bootstrap_auroc_at_two_samples_and_one_resample():
         cc.bootstrap_auroc(0, 0.5, n=1)
 
 
-_ZERO_D_LEAKS = {
-    "paired_delta_auroc": AssertionError,  # Python's "len() of unsized object"
-    "ablation_control": AssertionError,
-}
-
-
 @pytest.mark.parametrize(
     "fn",
     [
         "bootstrap_auroc",  # leaked IndexError until master's fix; now refused
-        *(
-            pytest.param(
-                name,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    raises=leak,
-                    reason=f"{name} leaks Python's own error for 0-d (scalar) y and scores",
-                ),
-            )
-            for name, leak in _ZERO_D_LEAKS.items()
-        ),
+        # These leaked Python's "len() of unsized object"; now refused.
+        "paired_delta_auroc",
+        "ablation_control",
     ],
 )
 def test_scalar_labels_and_scores_are_refused_by_the_package(fn):

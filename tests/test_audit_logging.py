@@ -218,11 +218,6 @@ def test_a_caliper_that_matches_nobody_is_refused_by_name_with_the_caliper():
 # --- failure context is complete, and the same across siblings -------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ablation_control's too-few-resamples refusal omits the n_pos/n_neg its two "
-    "sibling functions report",
-)
 def test_too_few_resamples_reports_class_counts_in_every_bootstrap():
     y, p_real, p_ablated = [0, 1], [0.1, 0.9], [0.2, 0.8]
     # Positive control: the two siblings, on the same y, n and seed (so the

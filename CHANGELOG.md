@@ -6,6 +6,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `bootstrap_auroc`, `paired_delta_auroc` and `ablation_control` (and so
+  `incremental_validity`, `evaluate_confound` and `run_battery`) left their
+  labels, scores and seed to scikit-learn and numpy, whose errors named the
+  wrong argument or none. A scalar or a one-shot iterator leaked
+  `TypeError: len() of unsized object`; a whole `predict_proba` matrix leaked
+  `y should be a 1d array`, blaming the labels; a third label value leaked
+  `multi_class must be in ('ovo', 'ovr')`; a NaN or infinite score or label
+  leaked `Input contains NaN.`, and under
+  `sklearn.set_config(assume_finite=True)` was ranked as a number and gave a
+  confident result; a float seed leaked numpy's `Cannot cast scalar from
+  dtype('float64')`. All three now share one check that refuses each by the
+  argument's name, e.g. `p_base must be a sequence with one entry per
+  sample, got a scalar 0.5`, `p must hold one entry per sample (a 1-D array
+  or a single column); got shape (12, 2)`, `AUROC needs a binary y; got 3
+  classes: [0, 1, 2]`, `p_augmented has NaN or infinite values` and `seed
+  must be an integer, got float64 3.0`. A single `(n, 1)` column is still
+  taken as one entry per sample, and `seed=None` is still passed to numpy.
+  `grouped_delta_ci` and `incremental_validity` refuse a float seed by name
+  too (`incremental_validity`'s was refused by scikit-learn as
+  `random_state`), and `incremental_validity` refuses a NaN or infinite
+  confound or feature by name whatever the scikit-learn config.
+- `ablation_control`'s "only k of n resamples contained both classes"
+  refusal now ends with `(n_pos=..., n_neg=...)`, as its two siblings' do.
 - `assert_ablation_changed_input` refused a real ablation of a float input
   whose values were all below about `1e-8` (concentrations in molar, say) as
   "the ablated input is identical to the real input": `np.allclose`'s default
