@@ -568,6 +568,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   except for the concatenation axis must match exactly"). It now raises the
   `ValueError` `match_negatives` already raised for this input (`confound
   count differs: positives have 2, negatives have 1`).
+- The benchmark (`bench/run.py`, `bench/matchit.R`): `matchit.R` built its
+  formula with `reformulate()`, which parses the names it is given, so a
+  treatment or covariate column name ran as R code in `Rscript`, and the
+  covariates travelled as one comma-joined argument, so a column named
+  `a,b` was matched as the two columns `a` and `b`. Each name now goes to
+  R as its own argument and becomes a symbol, never code; the lalonde match
+  is unchanged (same 184 pairs, balance and distances). `--seeds 0` (or
+  less) ran every task and then died in the report before writing
+  `results.json`; it is now refused by argparse (exit 2). A competitor that
+  raised anything but `ImportError` on import (a numpy ABI `ValueError`)
+  aborted the whole run, and a `bench/.venv-mlconfound` whose install had
+  failed was scored as available and killed the run after task 1; both are
+  now reported as not run, with the error. `read_fasta` kept a UTF-8 byte
+  order mark, so a BOM-saved FASTA's header was read as sequence.
 - `grouped_delta_ci` leaked numpy's `TypeError: '<' not supported between
   instances of 'NoneType' and 'str'` (or `'float' and 'str'`, `'NoneType'
   and 'int'`) for a missing group label among str or int labels: a `None`,

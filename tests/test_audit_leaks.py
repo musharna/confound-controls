@@ -333,7 +333,7 @@ def _fake_rscript(tmp_path, monkeypatch, body: str) -> Path:
     return log
 
 
-# matchit.R's argv: script infile prefix treat covs caliper distance -> $3 is the prefix.
+# matchit.R's argv: script infile prefix treat caliper distance covs... -> $3 is the prefix.
 _MATCHIT_OK = """p="$3"
 printf 'treated,control\\na,b\\n' > "${p}_pairs.csv"
 printf 'id,distance\\na,0.75\\nb,0.25\\n' > "${p}_distance.csv"

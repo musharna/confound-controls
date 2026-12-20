@@ -557,14 +557,6 @@ def test_read_fasta_reads_the_committed_plasmid_and_crlf_files(bench, tmp_path):
 
 
 @needs_bench
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "bench read_fasta (bench/run.py:591) keeps a UTF-8 BOM, so the header line "
-        "of a BOM-prefixed FASTA is read as sequence"
-    ),
-)
 def test_read_fasta_skips_the_header_of_a_file_saved_with_a_byte_order_mark(bench, tmp_path):
     bom = tmp_path / "bom.fna"
     bom.write_bytes(b"\xef\xbb\xbf>rec x\nACGT\nacgt\n")
