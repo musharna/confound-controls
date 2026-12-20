@@ -497,7 +497,7 @@ def test_standardized_mean_differences_names_the_reference_in_its_refusals():
 def test_standardized_mean_differences_refuses_a_3d_group():
     _refuses(
         ValueError,
-        "expected a 2-D (n_samples, n_confounds) array, got 3-D",
+        "pos: expected a 2-D (n_samples, n_confounds) array, got 3-D",
         cc.standardized_mean_differences,
         np.ones((2, 1, 1)),
         [[1.0]],
@@ -1424,12 +1424,6 @@ def test_dinucleotide_shuffle_refuses_a_negative_attempt_count(attempts):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span accepts a negative attempts budget and silently makes one fallback "
-    "draw, where dinucleotide_shuffle now refuses one ('attempts must be 0 or more')",
-)
 @pytest.mark.parametrize("attempts", [-1, -3])
 def test_sample_control_span_refuses_a_negative_attempt_count(attempts):
     # Positive control: attempts=0 is master's "one fallback draw, reported as
@@ -1448,12 +1442,6 @@ def test_sample_control_span_refuses_a_negative_attempt_count(attempts):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span takes a reversed span (end < start) without a word and reports a "
-    "control that lies inside it as disjoint",
-)
 def test_sample_control_span_refuses_a_reversed_span():
     # Forward, [0, 20) pushes the control to start 20.
     assert cc.sample_control_span(30, 10, [(0, 20)], np.random.RandomState(0)) == cc.ControlSpan(
@@ -1471,13 +1459,6 @@ def test_sample_control_span_refuses_a_reversed_span():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sample_control_span does not check `spans`: a bare (start, end) pair leaks "
-    '"cannot unpack non-iterable int object" and None leaks "\'NoneType\' object is not '
-    'iterable", neither naming spans',
-)
 @pytest.mark.parametrize("spans", [(10, 20), None], ids=["flat-pair", "none"])
 def test_sample_control_span_refuses_malformed_spans_by_name(spans):
     assert cc.sample_control_span(30, 10, [(10, 20)], np.random.RandomState(0)).disjoint
@@ -1516,18 +1497,21 @@ def test_grouped_delta_ci_refuses_missing_group_labels_by_name(groups):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="propensity_logit (public) does not check its arrays' shape: 1-D input leaks numpy's "
-    "broadcast error, mismatched columns leak vstack's error, and 3-D input is reported as "
-    "'did not converge: the confounds separate positives from negatives'",
-)
 @pytest.mark.parametrize(
     "pos, neg",
     [
         (np.array([1.0, 2.0, 3.0]), np.array([4.0, 2.5, 6.0])),
-        (np.ones((3, 2)), np.ones((3, 3))),
+        pytest.param(
+            np.ones((3, 2)),
+            np.ones((3, 3)),
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason="propensity_logit refuses mismatched columns as 'confound count differs: "
+                "positives have 2, negatives have 3', naming neither pos_vecs nor neg_vecs; "
+                "test_propensity_logit.py and test_matching.py pin that exact wording",
+            ),
+        ),
         (np.arange(12.0).reshape(3, 2, 2), np.arange(16.0).reshape(4, 2, 2) % 5),
     ],
     ids=["1-D", "column-count", "3-D"],
@@ -1538,12 +1522,6 @@ def test_propensity_logit_refuses_a_bad_shape_by_argument_name(pos, neg):
     _refuses_naming((ValueError,), ["pos_vecs"], cc.propensity_logit, pos, neg)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="balance's 2-D check says 'expected a 2-D ... array, got 3-D' without naming which of "
-    "pos/neg/matched_pos/matched_neg/reference was 3-D, though its caller passes the name",
-)
 def test_balance_report_names_the_group_that_is_not_2d():
     good = np.array([[0.0], [1.0]])
     assert cc.balance_report(good, good, good, good).smd_after == [0.0]
@@ -1664,13 +1642,6 @@ def test_incremental_validity_refuses_a_multi_column_feature_by_name(shape):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="incremental_validity does not check y_train against the training rows; scikit-learn's "
-    "'Found input variables with inconsistent numbers of samples: [20, 19]' leaks without naming "
-    "y_train",
-)
 def test_incremental_validity_refuses_a_short_y_train_by_name():
     data = list(_incremental_data())
     assert cc.incremental_validity(*data, n=20).verdict == cc.ADDS

@@ -352,13 +352,6 @@ def test_an_exhausted_pool_is_reported_as_one_by_its_whole_message():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "MatchResult.require_complete says 'the negative pool ran out' when a caliper, "
-        "not the pool, left positives unmatched"
-    ),
-)
 def test_a_caliper_incomplete_match_does_not_blame_the_pool():
     # Positive control: a real exhaustion is still diagnosed as one.
     with pytest.raises(ValueError, match="the negative pool ran out"):
@@ -440,14 +433,6 @@ def test_require_changed_gates_on_the_state_and_is_repeatable():
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "dinucleotide_shuffle stops on the first count-preserving walk even when it "
-        "reproduces the input, so a reshufflable sequence comes back changed=False "
-        "after 1 of 50 attempts"
-    ),
-)
 def test_an_attempt_that_reproduces_the_input_is_retried_not_final():
     # "AACA" has two Eulerian paths with its dinucleotide counts (AA, AC, CA):
     # itself and "ACAA". Positive control: seed 1 finds the other one.
@@ -608,7 +593,7 @@ def test_balanced_and_require_balanced_switch_at_the_same_point():
         with pytest.raises(ValueError) as e:
             at.require_balanced(below, name="gc")
         assert str(e.value).startswith(
-            "gc: matching did not balance 'gc': |SMD| = 0.125 after matching (was 0.750) exceeds "
+            "gc: matching did not balance 'gc': |SMD| = 0.125 after matching (was 0.500) exceeds "
         )
     # The worst column follows |SMD|, not the sign.
     assert _report([0.0625, -0.125]).worst_column == "len"

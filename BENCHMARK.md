@@ -137,6 +137,15 @@ sequence, so both returned it unchanged 200 times. On the 12-mer span,
 confound-controls flagged 22 unchanged results in 200 seeds; ushuffle
 returned 15 unchanged ones with no flag.
 
+**Since this run** (CHANGELOG, Unreleased), `dinucleotide_shuffle` redraws a
+walk that rebuilds the input while another walk exists; those 22 were such
+walks. Re-measured with `bench/run.py`'s shuffle task on this checkout: the
+12-mer span changes for 200 of 200 seeds, every other row is unchanged, and
+on ACGTTGCAACGTTA it never returns the input, so it is now scored over the 71
+other valid sequences: far-apart seeds p = 0.982, consecutive seeds
+p = 0.002, and seeds s and s+7919 agree 78% of the time, as before. The
+tables below are from the earlier run.
+
 **Propensity models differ by design.** causalml fits a cross-validated
 elastic net with calibration and clipping; psmpy fits L2 liblinear models on
 class-balanced folds. On lalonde their logits differ from MatchIt's glm by up

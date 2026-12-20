@@ -380,14 +380,17 @@ def test_the_grouped_vs_row_level_widths_quoted_are_what_the_bundled_fixture_giv
 
 def test_the_quoted_inert_knockout_rate_on_the_real_29_mer_is_measured():
     flat = _flat(README)
-    assert "measured on a real 29-mer, knocking out `[8:20]` leaves it unchanged for " in flat
+    assert "measured on a real 29-mer, knocking out `[10:20]` leaves it unchanged for " in flat
     (k, of) = map(int, re.findall(r"\*\*(\d+) of the first (\d+) seeds\*\*", flat)[0])
     assert len(SEQ) == 29
-    unchanged = [s for s in range(of) if not knockout_span(SEQ, 8, 20, seed=s).changed]
-    assert len(unchanged) == k == 2
+    unchanged = [s for s in range(of) if not knockout_span(SEQ, 10, 20, seed=s).changed]
+    assert len(unchanged) == k == 13
+    # Each spent every attempt: a fallback, not a walk that rebuilt the input
+    # and stopped, which `[8:20]` did for 2 of 8 seeds before that was retried.
+    assert {knockout_span(SEQ, 10, 20, seed=s).attempts for s in unchanged} == {50}
     # Positive control: the other seeds did change the span, and only the span.
-    changed = knockout_span(SEQ, 8, 20, seed=0)
-    assert changed.changed and changed.sequence[:8] + changed.sequence[20:] == SEQ[:8] + SEQ[20:]
+    changed = knockout_span(SEQ, 10, 20, seed=0)
+    assert changed.changed and changed.sequence[:10] + changed.sequence[20:] == SEQ[:10] + SEQ[20:]
 
 
 def test_the_acg_backstop_rate_in_the_shuffle_comment_is_measured():

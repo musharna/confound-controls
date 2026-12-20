@@ -524,10 +524,10 @@ def test_a_1d_group_is_one_confound_with_a_hand_computed_smd():
 def test_a_group_that_is_not_1d_or_2d_is_refused_by_its_whole_message():
     with pytest.raises(ValueError) as e:
         standardized_mean_differences(np.zeros((2, 1, 1)), np.zeros((2, 1)))
-    assert str(e.value) == "expected a 2-D (n_samples, n_confounds) array, got 3-D"
+    assert str(e.value) == "pos: expected a 2-D (n_samples, n_confounds) array, got 3-D"
     with pytest.raises(ValueError) as e:
         standardized_mean_differences(np.zeros((2, 1)), 5.0)
-    assert str(e.value) == "expected a 2-D (n_samples, n_confounds) array, got 0-D"
+    assert str(e.value) == "neg: expected a 2-D (n_samples, n_confounds) array, got 0-D"
     # Positive control: 2-D groups of the same values compare.
     assert standardized_mean_differences(np.zeros((2, 1)), np.zeros((2, 1))) == [0.0]
 
