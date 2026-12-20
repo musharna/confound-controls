@@ -360,11 +360,6 @@ def test_pandas_tells_the_two_readings_of_the_dst_fold_apart():
 
 
 @needs_tz
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="assert_ablation_changed_input refuses an hour-shift across the DST fold as identical",
-)
 def test_an_ablation_across_the_dst_fold_changed_its_input():
     """Python compares same-zone datetimes on the wall clock and ignores `fold` (PEP 495).
 

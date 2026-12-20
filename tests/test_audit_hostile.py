@@ -286,11 +286,6 @@ def test_a_match_near_the_float_maximum_is_the_same_match(method):
     assert got == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="assert_ablation_changed_input uses allclose's absolute atol=1e-8, so an input "
-    "whose every value changed sign is 'identical' when its values are ~1e-9",
-)
 def test_the_ablation_guard_does_not_depend_on_the_units_of_the_input():
     real = np.array([1.0, 2.0, -3.0, 4.0])
     assert cc.assert_ablation_changed_input(real, -real) is None  # positive control

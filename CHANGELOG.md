@@ -6,6 +6,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `assert_ablation_changed_input` refused a real ablation of a float input
+  whose values were all below about `1e-8` (concentrations in molar, say) as
+  "the ablated input is identical to the real input": `np.allclose`'s default
+  absolute tolerance of `1e-8` is in the caller's units, so a full permutation
+  or a change of sign at that scale read as no change, while the same values
+  in larger units passed. The float comparison is now relative only
+  (`rtol=1e-5`, `atol=0`); float noise relative to the values is still no
+  change.
+- `assert_ablation_changed_input` refused an object array of time-zone-aware
+  `datetime`s that each moved one real hour across the autumn DST fold
+  (01:30 EDT to 01:30 EST) as identical, because Python compares datetimes
+  that share a `tzinfo` on the wall clock and ignores `fold`. Aware datetimes
+  are now compared as instants, as pandas already did for its own
+  tz-aware columns; a change of zone alone is still no change.
+
 - `MatchResult.require_complete()` (and so `evaluate_confound(...,
   require_complete_match=True)`) said "the negative pool ran out" for every
   incomplete match, also when a caliper left positives unmatched with

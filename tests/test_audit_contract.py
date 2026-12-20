@@ -748,11 +748,6 @@ def test_dinucleotide_shuffle_refuses_a_negative_number_of_attempts():
     assert str(value) == "attempts must be 0 or more, got -1"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="assert_ablation_changed_input calls a full permutation of values < 1e-8 identical",
-)
 def test_a_permutation_of_small_values_is_not_called_identical():
     real = np.array([1e-9, 2e-9, 3e-9, 4e-9])  # e.g. nanomolar concentrations
     shuffled = real[::-1].copy()

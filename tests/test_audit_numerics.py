@@ -284,11 +284,6 @@ def test_incremental_validity_does_not_depend_on_the_features_units(k):
 # --- ablation.py: allclose's absolute tolerance is in the caller's units ----
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="assert_ablation_changed_input: np.allclose's atol=1e-8 refuses a real permutation of values below ~1e-8",
-)
 def test_a_permutation_is_a_change_at_any_scale():
     real = np.array([1.0, 2.0, 3.0])
     # Positive controls: in unit scale the permutation passes, and float noise
