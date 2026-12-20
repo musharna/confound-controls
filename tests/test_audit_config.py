@@ -218,8 +218,8 @@ def test_require_complete_match_defaults_from_caliper_and_an_explicit_value_wins
     assert default.balance.smd_after == [0.0]
     assert default.verdict == ROBUST
 
-    msg = "matched only 9 of 10 positives; the negative pool ran out. "
-    msg += "Unmatched positive positions: [9]"
+    msg = "matched only 9 of 10 positives; 10 of 19 negatives are unused, but none is "
+    msg += "within the caliper (0.1) of these positives. Unmatched positive positions: [9]"
     with pytest.raises(ValueError, match="^" + re.escape(msg) + "$"):
         evaluate_confound(
             df, probs, ["gc"], 0.75, caliper=0.1, require_complete_match=True, bootstrap_n=20
@@ -232,11 +232,6 @@ def test_require_complete_match_defaults_from_caliper_and_an_explicit_value_wins
     ) == evaluate_confound(bal, _perfect_probs(bal), ["gc"], 0.75, bootstrap_n=20)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="require_complete() blames 'the negative pool ran out' when a caliper, "
-    "not the pool, left a positive unmatched (10 of 19 negatives unused)",
-)
 def test_incomplete_match_from_a_caliper_is_not_blamed_on_the_pool():
     df = _frame(IMBALANCED)
     probs = _perfect_probs(df)

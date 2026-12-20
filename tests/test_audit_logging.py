@@ -74,11 +74,6 @@ def _two_confound_frame(at_neg: list[float] | None = None) -> tuple[pd.DataFrame
 # --- the cause stated in a refusal is the cause that applies ---------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="require_complete() says 'the negative pool ran out' when a caliper, "
-    "not the pool, left positives unmatched",
-)
 def test_an_incomplete_caliper_match_is_not_blamed_on_an_exhausted_pool():
     # Positive control: without a caliper, 3 positives and 2 negatives really do
     # exhaust the pool, and the message says so, in full.

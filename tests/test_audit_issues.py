@@ -302,11 +302,6 @@ def test_a_scalar_score_is_refused_by_name(call, named):
     assert re.search(rf"\b{named}\b", str(exc.value)), str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="propensity_logit: 1-D confounds leak numpy's broadcast ValueError",
-)
 def test_propensity_logit_refuses_1d_confounds_by_name():
     # matching.py:192-196 never checks ndim. Two 1-D arrays of one confound
     # are stacked into a (2, n) matrix with 2n labels, and numpy raises
