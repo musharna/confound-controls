@@ -26,6 +26,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   recovery, computed in float32 and refused by `json.dumps`; a `float64`
   one gave an `np.float64`. It now returns a Python `float`, computed in
   double precision.
+- `bootstrap_auroc`, `paired_delta_auroc` and `ablation_control` (and so
+  `incremental_validity`, `evaluate_confound` and `run_battery`) left their
+  labels, scores and seed to scikit-learn and numpy, whose errors named the
+  wrong argument or none. A scalar or a one-shot iterator leaked
+  `TypeError: len() of unsized object`; a whole `predict_proba` matrix leaked
+  `y should be a 1d array`, blaming the labels; a third label value leaked
+  `multi_class must be in ('ovo', 'ovr')`; a NaN or infinite score or label
+  leaked `Input contains NaN.`, and under
+  `sklearn.set_config(assume_finite=True)` was ranked as a number and gave a
+  confident result; a float seed leaked numpy's `Cannot cast scalar from
+  dtype('float64')`. All three now share one check that refuses each by the
+  argument's name, e.g. `p_base must be a sequence with one entry per
+  sample, got a scalar 0.5`, `p must hold one entry per sample (a 1-D array
+  or a single column); got shape (12, 2)`, `AUROC needs a binary y; got 3
+  classes: [0, 1, 2]`, `p_augmented has NaN or infinite values` and `seed
+  must be an integer, got float64 3.0`. A single `(n, 1)` column is still
+  taken as one entry per sample, and `seed=None` is still passed to numpy.
+  `grouped_delta_ci` and `incremental_validity` refuse a float seed by name
+  too (`incremental_validity`'s was refused by scikit-learn as
+  `random_state`), and `incremental_validity` refuses a NaN or infinite
+  confound or feature by name whatever the scikit-learn config.
+- `ablation_control`'s "only k of n resamples contained both classes"
+  refusal now ends with `(n_pos=..., n_neg=...)`, as its two siblings' do.
 - `assert_ablation_changed_input` refused a real ablation of a float input
   whose values were all below about `1e-8` (concentrations in molar, say) as
   "the ablated input is identical to the real input": `np.allclose`'s default
@@ -128,6 +151,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `format_battery` flags against that. With `max_smd=None`, and on a result
   built by hand, the bar is 0.1 as before. The result's fields, equality and
   `asdict` record are unchanged.
+- `match_negatives` asked for O(n_pos**2) neighbours when negatives were tied
+  on the confounds (a 0/1 flag, a batch label, any repeated row): every equal
+  negative was its own KD-tree point, so positive i stepped past the i copies
+  already taken, and 10,000 positives on a binary confound took ~15 s. The
+  tree now holds each distinct negative once, with a count of free copies, and
+  a positive takes the free copy listed first: one neighbour per positive on a
+  tied confound. Which of several equal negatives is taken can therefore
+  differ from 0.4.0, which followed scipy's internal tie order; the distances,
+  and every match on negatives that are all distinct, are unchanged.
+- `match_negatives` gave a different result for the same confound values in
+  column-major memory order (a DataFrame's `.to_numpy()`,
+  `np.asfortranarray`): numpy sums a contiguous column pairwise and a strided
+  one row by row, so the standardised confounds, the propensity logits and
+  then tie-breaks differed in the last bit. The standardisation now always
+  reduces a row-major copy.
+- `match_negatives` leaked Python's `TypeError: '>' not supported between
+  instances of 'str' and 'int'` for a caliper given as a `str` (as read from a
+  config file or command line), and took a one-element list or array as a
+  caliper. A caliper that is not a real number now raises `TypeError: caliper
+  must be a real number or None, got ...`; every real type it took before (a
+  Fraction, a numpy scalar, a 0-d array) is still a caliper.
+- `match_negatives` accepted the same id for two negatives and reported it
+  matched twice, so a lookup by id could not tell them apart; it now raises
+  `ValueError: neg_ids has duplicate ids [...]`. It also paired a `set` of ids
+  with `neg_vecs` rows in hash order, so a matched id named a different
+  negative in each process; a `set` or `frozenset` is now refused with a
+  `TypeError`, and so is an id that cannot be hashed.
 - `format_battery` raised Python's own `ValueError: Unknown format code 's'`
   (or a `TypeError`) for a battery keyed by anything but a `str`, so one
   `int`, `tuple` or `None` key lost the printout of every confound in the

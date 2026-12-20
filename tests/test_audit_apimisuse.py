@@ -121,20 +121,11 @@ _AUROC_ENTRIES = {
 @pytest.mark.parametrize(
     "entry",
     [
-        # paired_delta_auroc refuses a third class itself, naming y (#50).
+        # paired_delta_auroc refused a third class itself, naming y (#50); its
+        # two siblings left it to scikit-learn until they shared that check.
         "paired_delta_auroc",
-        *[
-            pytest.param(
-                name,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    raises=MisuseNotCaught,
-                    reason="a 3-class y reaches scikit-learn, whose refusal names "
-                    "`multi_class`, an argument these functions do not take",
-                ),
-            )
-            for name in ("bootstrap_auroc", "ablation_control")
-        ],
+        "bootstrap_auroc",
+        "ablation_control",
     ],
 )
 def test_three_label_values_are_refused_naming_y(entry):
@@ -150,12 +141,6 @@ def test_three_label_values_are_refused_naming_y(entry):
     _refused(ValueError, r"\by\b", call, y3, _P)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="an unsliced predict_proba matrix reaches scikit-learn, whose refusal "
-    "blames `y` ('y should be a 1d array') for the score argument's shape",
-)
 @pytest.mark.parametrize("entry", list(_AUROC_ENTRIES))
 def test_a_two_column_score_matrix_is_refused_naming_the_score_argument(entry):
     call, score_name = _AUROC_ENTRIES[entry]
@@ -174,19 +159,9 @@ def test_a_two_column_score_matrix_is_refused_naming_the_score_argument(entry):
         # np.asarray makes a 0-d object array of an iterator; bootstrap_auroc
         # refuses a 0-d y by name (#51) instead of reading its `.shape[0]`.
         "bootstrap_auroc",
-        # Call len() on it: TypeError "len() of unsized object".
-        *[
-            pytest.param(
-                name,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    raises=MisuseNotCaught,
-                    reason="labels given as a one-shot iterator leak TypeError "
-                    "'len() of unsized object', naming no argument",
-                ),
-            )
-            for name in ("paired_delta_auroc", "ablation_control")
-        ],
+        # These called len() on it: TypeError "len() of unsized object".
+        "paired_delta_auroc",
+        "ablation_control",
     ],
 )
 def test_labels_given_as_an_iterator_are_refused_naming_y(entry):
@@ -219,12 +194,6 @@ def test_an_auroc_interval_in_percent_is_refused_at_construction():
 # match_negatives / propensity_logit
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="match_negatives accepts duplicate neg_ids and reports one id matched "
-    "twice, so a lookup by id cannot tell the two negatives apart",
-)
 def test_duplicate_negative_ids_are_refused():
     pos = [[0.0], [1.0]]
     neg = [[0.0], [1.0], [5.0]]

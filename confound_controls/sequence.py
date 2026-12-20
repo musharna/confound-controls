@@ -47,7 +47,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from ._checks import as_index, is_finite_number, refuse_complex, restore_and_check
+from ._checks import as_index, as_seed, is_finite_number, refuse_complex, restore_and_check
 
 
 def _require_str(seq, why: str) -> None:
@@ -542,6 +542,7 @@ def grouped_delta_ci(
     min_groups = as_index(min_groups, "min_groups")
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    seed = as_seed(seed)  # a float leaked numpy's cast error, which names no argument
     real = np.asarray(real, dtype=float)
     ko = np.asarray(ko, dtype=float)
     groups = np.asarray(groups)

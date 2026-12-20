@@ -30,7 +30,16 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
-from ._checks import as_float, as_index, refuse_complex, require_threshold
+from ._checks import (
+    as_float,
+    as_index,
+    as_seed,
+    binary_classes,
+    one_per_sample,
+    refuse_complex,
+    require_finite,
+    require_threshold,
+)
 
 ADDS = "adds-signal"
 HARMS = "harms"
@@ -68,29 +77,22 @@ def paired_delta_auroc(
     the interval is too wide to distinguish the two. Off by default, because
     turning it on silently would reclassify existing results.
     """
-    y = np.asarray(y)
-    p_base = np.asarray(p_base)
-    p_augmented = np.asarray(p_augmented)
+    # A scalar, or a one-shot iterator, leaked len()'s "len() of unsized
+    # object"; the checks are shared with bootstrap_auroc and ablation_control.
+    y = one_per_sample(y, "y")
+    p_base = one_per_sample(p_base, "p_base")
+    p_augmented = one_per_sample(p_augmented, "p_augmented")
     if not (len(y) == len(p_base) == len(p_augmented)):
         raise ValueError(
             f"lengths differ: y={len(y)}, base={len(p_base)}, augmented={len(p_augmented)}"
         )
-    classes = np.unique(y)
-    if len(classes) < 2:
-        raise ValueError("AUROC needs both classes present in y")
-    # roc_auc_score's own refusal of a third class names its `multi_class`
-    # argument, which this function does not take.
-    if len(classes) > 2:
-        raise ValueError(
-            f"AUROC needs a binary y; got {len(classes)} classes: {classes[:5].tolist()}"
-            + (" ..." if len(classes) > 5 else "")
-        )
-    # roc_auc_score scores the larger label as the positive class, whatever
-    # the labels are spelled: -1/1, 1/2, False/True or two strings.
-    negative, positive = classes
+    for name, values in (("y", y), ("p_base", p_base), ("p_augmented", p_augmented)):
+        require_finite(values, name)
+    negative, positive = binary_classes(y)
     n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
     if n < 1:
         raise ValueError(f"n must be at least 1 resample, got {n}")
+    seed = as_seed(seed)
     # `(hi - lo) > nan` is False, so a NaN cap reported NO_EFFECT for an
     # interval of any width: the opt-in was off, and nothing said so.
     if max_ci_width is not None:
@@ -194,11 +196,23 @@ def incremental_validity(
         ("feature_test", feature_test),
     ):
         refuse_complex(values, name)
+    # Both models' fits and predictions are seeded with it; LogisticRegression's
+    # refusal of a float named `random_state`, which the caller never passed.
+    seed = as_seed(seed)
 
     X_train_confounds = as_float(X_train_confounds, "X_train_confounds")
     X_test_confounds = as_float(X_test_confounds, "X_test_confounds")
     feature_train = np.asarray(feature_train, dtype=float)
     feature_test = np.asarray(feature_test, dtype=float)
+    # Left to scikit-learn, a NaN was refused without its argument's name, and
+    # not at all under sklearn.set_config(assume_finite=True).
+    for name, values in (
+        ("X_train_confounds", X_train_confounds),
+        ("X_test_confounds", X_test_confounds),
+        ("feature_train", feature_train),
+        ("feature_test", feature_test),
+    ):
+        require_finite(values, name)
     # One feature: one value per row. Flattening a (rows, 2) feature gave it
     # 2 * rows rows, and the row check below then named a count the caller's
     # array does not have. A single row is accepted, as it always was.

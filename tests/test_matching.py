@@ -479,3 +479,102 @@ def test_a_caliper_of_any_real_number_type_gives_the_float_caliper_match(method)
             want.matched_ids,
             want.unmatched_positions,
         ), type(caliper)
+
+
+@pytest.mark.parametrize("caliper", ["0.2", b"0.2", [0.2], np.array([0.2]), 0.2j], ids=repr)
+def test_a_caliper_that_is_not_a_real_number_is_refused_by_type(caliper):
+    # A str leaked "'>' not supported between instances of 'str' and 'int'"; a
+    # complex number the same; a one-element array or list matched with an
+    # array for a caliper. Every real type above is still a caliper.
+    with pytest.raises(TypeError) as exc:
+        match_negatives([[0.0]], ["a", "b"], [[0.0], [1.0]], caliper=caliper)
+    assert str(exc.value) == (
+        f"caliper must be a real number or None, got {type(caliper).__name__} {caliper!r}"
+    )
+    # Positive control: the same caliper as a float matches.
+    assert match_negatives([[0.0]], ["a", "b"], [[0.0], [1.0]], caliper=0.2).matched_ids == ["a"]
+
+
+def test_negative_ids_that_are_unordered_or_unhashable_are_refused_by_name():
+    pos, neg = [[0.0]], [[0.0], [1.0]]
+    # Positive controls: every ordered container of distinct hashable ids,
+    # dict keys (insertion-ordered) among them, pairs ids with rows by position.
+    for ids in (["a", "b"], ("a", "b"), np.array(["a", "b"]), {"a": 0, "b": 1}.keys()):
+        assert match_negatives(pos, ids, neg).matched_ids == ["a"], type(ids)
+    unordered = "neg_ids must be ordered like neg_vecs' rows (a list, tuple or array), got an "
+    for ids in ({"a", "b"}, frozenset({"a", "b"})):
+        with pytest.raises(TypeError) as exc:
+            match_negatives(pos, ids, neg)
+        assert str(exc.value) == unordered + f"unordered {type(ids).__name__}"
+    with pytest.raises(TypeError) as exc:
+        match_negatives(pos, ["a", ["b"]], neg)
+    assert str(exc.value) == (
+        "neg_ids must be hashable, got list ['b']; a matched id is looked up by its hash"
+    )
+    with pytest.raises(ValueError) as exc:
+        match_negatives([[0.0], [1.0]], ["a", 1, "a", 1.0], [[0.0], [1.0], [2.0], [3.0]])
+    assert str(exc.value) == (
+        "neg_ids has duplicate ids ['a', 1.0]; each negative needs an id of its own, "
+        "or a matched id cannot say which it is"
+    )
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+def test_equal_negatives_are_taken_in_the_order_they_are_listed(method):
+    # Four positives at 0 and four negatives at 0 among others: the four are
+    # one point to the search, with four copies, taken in the order listed.
+    pos = np.array([[0.0], [0.0], [0.0], [0.0], [9.0]])
+    neg = np.array([[0.0], [9.0], [0.0], [0.0], [0.0], [8.0]])
+    res = match_negatives(pos, list("axbcdy"), neg, method=method)
+    assert res.matched_ids[:4] == list("abcd")
+    assert res.distances[:4] == [0.0] * 4
+    # Positive control: the positive at 9 takes the negative at 9.
+    assert (res.matched_ids[4], res.distances[4], res.complete) == ("x", 0.0, True)
+
+
+def _greedy(pos_d, neg_d, order, limit):
+    """Greedy 1:1 matching by brute force on precomputed 1-D distances:
+    each positive, in `order`, takes the nearest free negative, the first
+    listed of equals; one with none within `limit` is left unmatched."""
+    free, picks = list(range(len(neg_d))), {}
+    for i in order:
+        if not free:
+            break
+        j = min(free, key=lambda j: (abs(pos_d[i] - neg_d[j]), j))
+        if limit is None or abs(pos_d[i] - neg_d[j]) <= limit:
+            picks[int(i)] = j
+            free.remove(j)
+    return picks
+
+
+@pytest.mark.parametrize("method", ["nearest", "propensity"])
+def test_a_pool_full_of_copies_matches_as_brute_force_greedy_does(tree_queries, method):
+    # The search holds equal negatives as one point with a count of free copies.
+    # Against brute force on pools built from a few continuous values, each
+    # repeated (no two distinct values are equally far from a positive, so the
+    # answer is unique), it gives the same pairs, in pools smaller and larger
+    # than the positive set, and with ties among the positives too.
+    rng = np.random.RandomState(4)
+    n_ok = 0
+    for trial in range(60):
+        tree_queries.clear()
+        values = rng.normal(size=rng.randint(1, 6))
+        neg = values[rng.randint(len(values), size=rng.randint(1, 25))].reshape(-1, 1)
+        pos = rng.normal(size=rng.randint(1, 12))
+        pos = pos[rng.randint(len(pos), size=rng.randint(1, 15))].reshape(-1, 1)
+        if method == "nearest":
+            pos_d, neg_d, order, limit, caliper = pos[:, 0], neg[:, 0], range(len(pos)), None, None
+        else:
+            try:
+                pos_d, neg_d = matching.propensity_logit(pos, neg)
+            except ValueError:  # separated: no propensity score exists
+                continue
+            order = np.argsort(-pos_d, kind="stable")
+            caliper = [None, 0.3][trial % 2]
+            limit = None if caliper is None else caliper * np.r_[pos_d, neg_d].std(ddof=1)
+        want = _greedy(pos_d, neg_d, order, limit)
+        res = match_negatives(pos, list(range(len(neg))), neg, method=method, caliper=caliper)
+        assert dict(zip(res.matched_positions, res.matched_ids)) == want, trial
+        assert res.unmatched_positions == [i for i in range(len(pos)) if i not in want]
+        n_ok += 1
+    assert n_ok >= 30  # positive control: most pools were fitted and compared

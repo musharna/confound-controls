@@ -294,7 +294,7 @@ def test_3b3f3e3_ablation_control_refuses_n_below_1_and_sub_half_resamples():
         ValueError,
         match=_msg(
             "only 0 of 1 resamples contained both classes; the intervals would rest on "
-            "too few replicates to mean anything"
+            "too few replicates to mean anything (n_pos=1, n_neg=1)"
         ),
     ):
         cc.ablation_control(Y2, UP, DOWN, n=1, seed=1)
