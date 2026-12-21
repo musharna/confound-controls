@@ -126,26 +126,14 @@ def _vacuous_on_gc():
     return df, prob, {}, "gc"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="evaluate_confound re-raises MatchResult.require_complete() without the confound name",
-)
 def test_run_battery_incomplete_match_refusal_is_prefixed_with_the_confound_name():
     _assert_named_refusal(*_incomplete_on_at())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="evaluate_confound re-raises MatchResult.require_selective() without the confound name",
-)
 def test_run_battery_vacuous_match_refusal_is_prefixed_with_the_confound_name():
     _assert_named_refusal(*_vacuous_on_gc())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a NaN confound is refused as 'neg_vecs has NaN...', naming neither confound nor column",
-)
 def test_run_battery_nan_confound_refusal_is_prefixed_with_the_confound_name():
     _assert_named_refusal(*_nan_on_at())
 

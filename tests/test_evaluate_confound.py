@@ -12,16 +12,20 @@ recovered by re-running the code under test. Refusals are compared on the full
 message, and each sits beside a valid call that succeeds.
 """
 
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from confound_controls import (
     DRIVEN,
+    INCONCLUSIVE,
     PARTIAL,
     ROBUST,
     ConfoundResult,
     balance_report,
+    battery_passes,
     bootstrap_auroc,
     evaluate_confound,
     match_negatives,
@@ -461,3 +465,100 @@ def test_run_battery_refuses_a_confound_with_no_columns():
         run_battery(df, probs, {"gc": ["gc"], "none": []}, 0.88)
     assert str(e.value) == "none: no columns to match on; there is nothing to control for"
     assert set(run_battery(df, probs, {"gc": ["gc"]}, 0.88, bootstrap_n=200)) == {"gc"}
+
+
+@pytest.mark.parametrize("kind", [set, frozenset])
+def test_a_set_of_columns_is_refused_by_name(kind):
+    df, probs = _twins()
+    df["at"] = df["gc"]
+    # Positive control: the same two names, in an order, are matched on.
+    ok = run_battery(df, probs, {"joint": ["gc", "at"]}, 0.88, bootstrap_n=50)
+    assert ok["joint"].balance.columns == ["gc", "at"]
+    with pytest.raises(TypeError) as refused:
+        run_battery(df, probs, {"joint": kind(["gc", "at"])}, 0.88, bootstrap_n=50)
+    assert str(refused.value) == (
+        "joint: columns is a set, whose order changes from one process to the next; "
+        "pass the names as a list"
+    )
+
+
+def test_a_str_names_one_column_and_a_missing_one_is_named_whole():
+    df, probs = _twins()
+    assert run_battery(df, probs, {"gc": "gc"}, 0.88, bootstrap_n=50) == run_battery(
+        df, probs, {"gc": ["gc"]}, 0.88, bootstrap_n=50
+    )
+    with pytest.raises(ValueError, match=r"^gc: columns not in frame: \['GC'\]\. Present: "):
+        run_battery(df, probs, {"gc": "GC"}, 0.88, bootstrap_n=50)
+
+
+def test_bootstrap_n_is_refused_by_the_callers_name_for_it_whatever_is_wrong_with_it():
+    df, probs = _twins()
+    assert evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=np.int64(50)).ci == (
+        evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=50).ci
+    )
+    with pytest.raises(ValueError, match=r"^bootstrap_n must be at least 1 resample, got -1$"):
+        evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=-1)
+    with pytest.raises(TypeError, match=r"^bootstrap_n must be an integer, got float 50\.0; "):
+        evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=50.0)
+    # bootstrap_auroc, called directly, still says n: there that is its name.
+    with pytest.raises(ValueError, match=r"^n must be at least 1 resample, got 0$"):
+        bootstrap_auroc([0, 1], [0.1, 0.9], n=0)
+
+
+def test_run_battery_names_the_confound_once_whoever_refused_it():
+    df, probs = _twins()
+    df["months"] = pd.Series([np.timedelta64(k, "M") for k in range(len(df))], dtype=object)
+    df["text"] = "high"
+    spec = {"gc": ["gc"]}
+    assert set(run_battery(df, probs, spec, 0.88, bootstrap_n=50)) == {"gc"}
+    # The matcher's refusal, which knows its arrays only: a TypeError stays one.
+    with pytest.raises(TypeError, match=r"^age: pos_vecs holds durations in months, "):
+        run_battery(df, probs, {**spec, "age": ["months"]}, 0.88, bootstrap_n=50)
+    with pytest.raises(ValueError, match=r"^level: could not convert string to float: 'high'"):
+        run_battery(df, probs, {**spec, "level": ["text"]}, 0.88, bootstrap_n=50)
+    # evaluate_confound's own refusal already has the name: not prefixed twice.
+    with pytest.raises(ValueError, match=r"^none: no columns to match on; "):
+        run_battery(df, probs, {**spec, "none": []}, 0.88, bootstrap_n=50)
+
+
+def test_run_battery_passes_on_the_callers_own_exception_unchanged():
+    class Lookup(ValueError):
+        pass
+
+    class Store(dict):
+        def __getitem__(self, key):
+            raise mine
+
+    df, probs = _twins()
+    mine = Lookup("the caller's own")
+    # Positive control: the same lookups through a plain dict are scored.
+    assert set(run_battery(df, dict(probs), {"gc": ["gc"]}, 0.88, bootstrap_n=50)) == {"gc"}
+    with pytest.raises(Lookup) as raised:
+        run_battery(df, Store(probs), {"gc": ["gc"]}, 0.88, bootstrap_n=50)
+    assert raised.value is mine and str(mine) == "the caller's own"
+
+
+def test_duplicate_date_ids_are_shown_as_dates():
+    df, _ = _twins()
+    df["id"] = pd.date_range("2020-01-01", periods=len(df))
+    probs = dict.fromkeys(df["id"], 0.5)
+    assert evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=50).n_positives == N_PAIRS
+    df.loc[1, "id"] = df.loc[0, "id"]
+    with pytest.raises(ValueError) as refused:
+        evaluate_confound(df, probs, ["gc"], 0.88)
+    assert "(e.g. [Timestamp('2020-01-01 00:00:00')])" in str(refused.value)
+
+
+def test_max_ci_width_reaches_the_verdict_and_changes_nothing_else():
+    df, probs = _twins()
+    plain = evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=200)
+    width = plain.ci.hi - plain.ci.lo
+    at = evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=200, max_ci_width=width)
+    assert at == plain and plain.verdict != INCONCLUSIVE
+    over = evaluate_confound(
+        df, probs, ["gc"], 0.88, bootstrap_n=200, max_ci_width=np.nextafter(width, 0)
+    )
+    assert over == dataclasses.replace(plain, verdict=INCONCLUSIVE)
+    assert battery_passes({"gc": plain}) and not battery_passes({"gc": over})
+    with pytest.raises(ValueError, match=r"^max_ci_width is NaN; "):
+        evaluate_confound(df, probs, ["gc"], 0.88, bootstrap_n=50, max_ci_width=float("nan"))

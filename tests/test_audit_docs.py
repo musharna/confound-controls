@@ -826,16 +826,10 @@ def test_an_interval_entirely_below_chance_is_never_called_robust():
         raise DocsDrift(f"interval {below} entirely below chance read as {got!r}")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DocsDrift,
-    reason="README verdict table offers inconclusive 'opt in via max_ci_width', but "
-    "run_battery/evaluate_confound take no max_ci_width, so the battery can never return it",
-)
 def test_the_battery_can_opt_in_to_inconclusive_as_the_verdict_table_says():
-    # battery.py:49-67 has no max_ci_width parameter and battery.py:178 calls
-    # verdict(ci, anchor, recovery_threshold) without one; ablation_control and
-    # incremental_validity both forward theirs.
+    # Was a strict xfail: evaluate_confound took no max_ci_width and called
+    # verdict() without one, while ablation_control and incremental_validity
+    # both forward theirs.
     assert "opt in via `max_ci_width`" in _verdict_table()["inconclusive"]
     df, probs = _frame()
     anchor = bootstrap_auroc(df["label"], [probs[i] for i in df["id"]]).point

@@ -1660,13 +1660,6 @@ def test_evaluate_confound_refuses_labels_outside_0_1(bad_label, shown):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="evaluate_confound takes a str `columns` as a sequence of characters: columns='gc' "
-    "matches on columns 'g' and 'c' when the frame has them, and otherwise reports "
-    "\"columns not in frame: ['g', 'c']\"",
-)
 def test_evaluate_confound_does_not_split_a_str_column_name_into_characters():
     _assert_frame_scores_robust()
     df, probs = _frame()

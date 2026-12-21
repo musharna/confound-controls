@@ -6,6 +6,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `run_battery` and `evaluate_confound` had no `max_ci_width`, so the
+  `inconclusive` verdict the README offers "opt in via `max_ci_width`" could
+  not be had from a battery. Both now take it and pass it to `verdict`. The
+  default, `None`, reports exactly what was reported before.
+- `run_battery` passed on the matcher's refusals (`matched only 1 of 5
+  positives; ...`, `matching consumed the entire negative pool ...`,
+  `neg_vecs has NaN or infinite values; ...`) without saying which confound of
+  the spec they were about. A `TypeError` or `ValueError` refusal of a confound by
+  `run_battery` now opens with the confound's name, e.g. `at: neg_vecs has NaN
+  ...`. `evaluate_confound` called directly raises the text it always did.
+- `evaluate_confound` and `run_battery` split a confound's columns given as a
+  str into characters: `"gc"` was matched on columns `g` and `c` where the
+  frame had them, silently, and otherwise refused as `columns not in frame:
+  ['g', 'c']`. A str is now one column name.
+- `evaluate_confound` and `run_battery` took a set of columns in hash order,
+  so the order of the reported balance changed from one process to the next. A
+  set is now refused with a `TypeError`, as `match_negatives` and
+  `balance_report` refuse one; pass a list.
+- `evaluate_confound(bootstrap_n=0)` was refused as `n must be at least 1
+  resample`, naming an argument the caller had not passed. It is now refused
+  as `bootstrap_n must be ...`, and before the match is made.
+- `evaluate_confound`'s duplicate-id refusal printed integer ids as
+  `[np.int64(3)]`; it now prints them as the caller wrote them, `[3]`.
 - `AurocCI` accepted an interval outside [0, 1], such as one copied from a
   report in percent: `AurocCI(50, 45, 55)` constructed, and its own
   `excludes_chance` called that chance-level interval a result. Any field

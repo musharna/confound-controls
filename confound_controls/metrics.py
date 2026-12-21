@@ -23,7 +23,7 @@ import numpy as np
 from sklearn.metrics import roc_auc_score
 
 from ._checks import (
-    as_index,
+    as_resamples,
     as_seed,
     binary_classes,
     is_finite_number,
@@ -97,9 +97,7 @@ def bootstrap_auroc(y, p, n: int = 2000, seed: int = 42) -> AurocCI:
     require_finite(y, "y")
     require_finite(p, "p")
     neg, pos = binary_classes(y)
-    n = as_index(n, "n")  # a float leaked range()'s TypeError (#39)
-    if n < 1:
-        raise ValueError(f"n must be at least 1 resample, got {n}")
+    n = as_resamples(n, "n")
     seed = as_seed(seed)
 
     point = roc_auc_score(y, p)
