@@ -1509,20 +1509,39 @@ def test_balance_report_names_the_group_that_is_not_2d():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="standardized_mean_differences/balance_report accept NaN and inf confounds and return a "
-    "NaN SMD, which require_balanced then reports as 'matching did not balance ... |SMD| = nan', "
-    "while match_negatives refuses the same values by name",
-)
 @pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
-@pytest.mark.parametrize("bad", [np.nan, np.inf])
-def test_standardized_mean_differences_refuses_non_finite_confounds_by_name(bad):
-    assert cc.standardized_mean_differences([[1.0], [3.0]], [[0.0], [2.0]]) == [0.7071067811865475]
-    _refuses_naming(
-        (ValueError,), ["pos"], cc.standardized_mean_differences, [[1.0], [bad]], [[0.0], [2.0]]
-    )
+@pytest.mark.parametrize("group", ["pos", "neg"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_require_balanced_names_non_finite_values_and_does_not_blame_the_match(bad, group):
+    """The report keeps nan for the column, and the other column's numbers. The
+    check used to say "matching did not balance 'gc': |SMD| = nan"."""
+    pool = {side: np.array([[0.0, 0.4], [2.0, 0.6], [1.0, 0.5]]) for side in ("pos", "neg")}
+
+    def report(rows):
+        pos, neg = pool["pos"], pool["neg"]
+        return cc.balance_report(pos, neg, pos[rows], neg[rows], columns=["len", "gc"])
+
+    clean = report([0, 1, 2])
+    assert clean.require_balanced() is clean
+
+    pool[group][2, 1] = bad
+    # Matched or left out, the value is in the spread the SMD is divided by.
+    for rows in ([0, 1, 2], [0, 1]):
+        gap = report(rows)
+        assert gap.smd_after[0] == 0.0 and np.isnan(gap.smd_after[1])
+        assert gap.balanced() is False
+        with pytest.raises(ValueError) as refused:
+            gap.require_balanced(name="gc-check")
+        assert str(refused.value) == (
+            "gc-check: 'gc' has missing or infinite values, so its |SMD| is nan and its balance "
+            "cannot be judged. Drop or fill those rows in every group, then match again."
+        )
+
+    # POSITIVE CONTROL: a real imbalance is still blamed on the matching.
+    len_only = pool["pos"][:, :1]
+    far = cc.balance_report(len_only, len_only, [[9.0], [8.0]], [[0.0], [1.0]])
+    with pytest.raises(ValueError, match="m: matching did not balance 'x0'"):
+        far.require_balanced(name="m")
 
 
 # Fixed in #45: a NaN max_smd made evaluate_confound report "matching did not

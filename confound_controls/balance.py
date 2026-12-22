@@ -232,6 +232,14 @@ class BalanceReport:
             # Both numbers are the named column's own: the largest SMD before
             # matching may belong to another column entirely.
             worst = self._worst
+            if np.isnan(self.smd_after[worst]):
+                # Only a NaN or infinite value gives a nan SMD, and argmax takes
+                # nan over any number. The match itself may be fine.
+                raise ValueError(
+                    f"{name}: '{self.columns[worst]}' has missing or infinite values, so its "
+                    f"|SMD| is nan and its balance cannot be judged. Drop or fill those rows "
+                    f"in every group, then match again."
+                )
             raise ValueError(
                 f"{name}: matching did not balance '{self.columns[worst]}': "
                 f"|SMD| = {_shown_above(abs(self.smd_after[worst]), threshold)} after "

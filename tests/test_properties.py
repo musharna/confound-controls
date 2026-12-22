@@ -338,7 +338,8 @@ def test_a_control_span_fits_and_reports_whether_it_overlaps(
     }[kind]
     span = _run(cc.sample_control_span, length, total, spans, rng, attempts)
     if span is None:
-        assert not 0 < total <= length
+        # An empty or reversed span is refused too, whatever the lengths.
+        assert not 0 < total <= length or any(s >= e for s, e in spans)
         return
     assert 0 <= span.start and span.end <= length and span.length == total
     assert span.disjoint == all(span.end <= s or span.start >= e for s, e in spans)

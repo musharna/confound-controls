@@ -25,6 +25,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `BalanceReport.require_balanced` says when a column has missing or infinite
+  values. It said "matching did not balance 'gc': |SMD| = nan", which blames the
+  match for a gap in the data. The report still shows nan for that column.
 - `propensity_logit`, and so `match_negatives(method="propensity")`, refused
   classes that overlap as separated once any one sample's fitted logit passed
   30, which a single extreme sample does. It now refuses when the samples short
