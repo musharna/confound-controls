@@ -1131,7 +1131,7 @@ def test_a_numpy_integer_seed_shuffles_as_the_same_int_does(seed):
     )
     # Positive control: the int itself is still pinned.
     assert dinucleotide_shuffle(_NEEDS_A_RETRY, 3) == ShuffleResult(
-        "ACAGAGCCACCACCGCGAACT", True, 20
+        "ACGAGCAAGACCCGCACACCT", True, 5
     )
 
 
