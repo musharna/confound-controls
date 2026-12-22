@@ -405,11 +405,6 @@ def test_incremental_validity_refuses_a_two_column_feature():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="evaluate_confound runs list(columns), so columns='gc' becomes ['g', 'c'] and "
-    "it silently matches on two other columns of the frame",
-)
 def test_a_single_column_name_passed_as_a_str_is_not_split_into_characters():
     rs = np.random.RandomState(0)
     n = 40

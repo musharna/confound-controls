@@ -133,6 +133,7 @@ def _outcome(fn):
                 "require_selective_match": True,
                 "bootstrap_n": 2000,
                 "seed": 42,
+                "max_ci_width": None,
             },
         ),
         (verdict, {"recovery_threshold": 0.70, "max_ci_width": None}),
@@ -465,11 +466,6 @@ def test_missing_column_refusal_lists_at_most_twelve_present_columns():
     assert evaluate_confound(df, _perfect_probs(df), ["gc"], 0.75, bootstrap_n=20).verdict == ROBUST
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a str column spec ({'gc': 'gc'}) is split into characters and refused as "
-    "\"columns not in frame: ['g', 'c']\" although 'gc' is in the frame",
-)
 def test_a_single_column_given_as_a_string_is_not_split_into_characters():
     df = _frame(BALANCED)
     probs = _perfect_probs(df)
@@ -500,11 +496,6 @@ def test_bootstrap_n_and_seed_reach_the_interval():
     assert bootstrap_auroc(y, p, n=38, seed=7) != r.ci
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="evaluate_confound(bootstrap_n=0) is refused as 'n must be at least 1 "
-    "resample', naming bootstrap_auroc's parameter, not the caller's bootstrap_n",
-)
 def test_an_invalid_bootstrap_n_is_refused_by_the_name_the_caller_used():
     df = _frame(BALANCED)
     probs = _perfect_probs(df)

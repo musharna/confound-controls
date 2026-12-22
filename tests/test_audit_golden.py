@@ -323,11 +323,6 @@ def test_require_complete_does_not_blame_the_pool_when_the_caliper_refused():
 # --- evaluate_confound refusals ------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="evaluate_confound's duplicate-id refusal lists numpy scalars, so integer "
-    "ids print as '(e.g. [np.int64(3)])' instead of the ids the caller used",
-)
 def test_duplicate_id_refusal_prints_integer_ids_as_the_caller_wrote_them():
     tail = (
         "An id must name exactly one row: probabilities are looked up by id and "

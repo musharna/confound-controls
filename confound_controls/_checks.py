@@ -35,6 +35,19 @@ def as_index(value, name: str) -> int:
         ) from None
 
 
+def as_resamples(value, name: str) -> int:
+    """`value` as a number of bootstrap resamples, at least 1, or an error naming `name`.
+
+    `name` is the caller's own spelling: `evaluate_confound` takes `bootstrap_n`
+    and hands it to `bootstrap_auroc` as `n`, whose refusal named an argument
+    the caller had not passed.
+    """
+    n = as_index(value, name)  # a float leaked range()'s TypeError (#39)
+    if n < 1:
+        raise ValueError(f"{name} must be at least 1 resample, got {n}")
+    return n
+
+
 def require_threshold(value, name: str):
     """`value`, or a ValueError that names `name` if it is NaN.
 

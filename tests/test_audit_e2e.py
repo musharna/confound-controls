@@ -605,11 +605,6 @@ def test_format_battery_does_not_flag_a_match_its_own_max_smd_accepted():
     assert "[IMBALANCED" not in format_battery({"gc": accepted}, anchor)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="run_battery/evaluate_confound take no max_ci_width; README's 'inconclusive' is unreachable",
-)
 def test_the_battery_can_report_an_interval_too_wide_to_decide():
     df, _, conf = _study(n_pos=12, n_neg=48)
     anchor = _anchor(df, conf)

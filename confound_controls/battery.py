@@ -25,7 +25,7 @@ from dataclasses import InitVar, dataclass, field
 import numpy as np
 import pandas as pd
 
-from ._checks import require_threshold
+from ._checks import as_resamples, require_threshold
 from .balance import BalanceReport, balance_report
 from .matching import match_negatives
 from .metrics import AurocCI, bootstrap_auroc, recovery, verdict
@@ -75,7 +75,7 @@ def _missing_or_infinite(score) -> bool:
 def evaluate_confound(
     df: pd.DataFrame,
     prob_map: Mapping,
-    columns: Sequence[str],
+    columns: Sequence[str] | str,
     anchor: float,
     *,
     name: str = "confound",
@@ -90,8 +90,13 @@ def evaluate_confound(
     require_selective_match: bool = True,
     bootstrap_n: int = 2000,
     seed: int = 42,
+    max_ci_width: float | None = None,
 ) -> ConfoundResult:
     """Match negatives to positives on `columns`, then re-score on the matched pairs.
+
+    `columns` is an ordered sequence of column names, or one name as a str. A
+    set is refused: its order, and with it the order of the reported balance,
+    changes from one process to the next.
 
     `max_smd` is the balance the match must reach before its AUROC means
     anything: above it the matched set is still confounded, and a classifier
@@ -105,12 +110,22 @@ def evaluate_confound(
     fewer matched negatives, which put the unmatched positives -- the ones in the
     region the pool could not cover -- back into a comparison that claimed to be
     1:1 matched.
+
+    `max_ci_width` is passed to `verdict`: an interval wider than it is reported
+    as inconclusive. The default, None, never reports that.
     """
     if require_complete_match is None:
         require_complete_match = caliper is None
+    if isinstance(columns, (set, frozenset)):
+        raise TypeError(
+            f"{name}: columns is a set, whose order changes from one process to the next; "
+            f"pass the names as a list"
+        )
     # Read once: a generator passed here was exhausted by the first list() of
-    # it (the missing-column check), so the match then ran on zero columns.
-    columns = list(columns)
+    # it (the missing-column check), so the match then ran on zero columns. A
+    # str is one name, not a sequence of them: list("gc") matched on columns
+    # "g" and "c" where the frame had them.
+    columns = [columns] if isinstance(columns, str) else list(columns)
     if not columns:
         raise ValueError(f"{name}: no columns to match on; there is nothing to control for")
     missing = [c for c in columns + [id_column, label_column] if c not in df.columns]
@@ -147,6 +162,7 @@ def evaluate_confound(
     # the caller used, before the match is made.
     if max_smd is not None:
         require_threshold(max_smd, "max_smd")
+    bootstrap_n = as_resamples(bootstrap_n, "bootstrap_n")
 
     pos = df[df[label_column] == 1]
     neg = df[df[label_column] == 0]
@@ -155,11 +171,11 @@ def evaluate_confound(
             f"{name}: need both classes; got {len(pos)} positive and {len(neg)} negative rows"
         )
 
-    dupes = df[id_column][df[id_column].duplicated()].unique()
+    dupes = df[id_column][df[id_column].duplicated()].drop_duplicates()
     if len(dupes):
         raise ValueError(
             f"{name}: {len(dupes)} duplicate id(s) in column '{id_column}' "
-            f"(e.g. {list(dupes[:3])}). An id must name exactly one row: "
+            f"(e.g. {dupes.head(3).tolist()}). An id must name exactly one row: "
             f"probabilities are looked up by id and the evaluated set is rebuilt "
             f"by id, so a duplicate silently drags its twin into the evaluation "
             f"and the reported 1:1 design is not 1:1."
@@ -229,7 +245,7 @@ def evaluate_confound(
         name=name,
         ci=ci,
         recovery=recovery(ci.point, anchor),
-        verdict=verdict(ci, anchor, recovery_threshold),
+        verdict=verdict(ci, anchor, recovery_threshold, max_ci_width),
         n_positives=int((y == 1).sum()),
         n_matched_negatives=int((y == 0).sum()),
         match_complete=match.complete,
@@ -243,17 +259,32 @@ def evaluate_confound(
 def run_battery(
     df: pd.DataFrame,
     prob_map: Mapping,
-    spec: Mapping[str, Sequence[str]],
+    spec: Mapping[str, Sequence[str] | str],
     anchor: float,
     **kwargs,
 ) -> dict[str, ConfoundResult]:
-    """Evaluate every confound in `spec`. Keys name the confound, values its columns."""
+    """Evaluate every confound in `spec`. Keys name the confound, values its columns.
+
+    The first confound refused ends the battery, and the refusal opens with
+    that confound's name.
+    """
     if not spec:
         raise ValueError("spec is empty; there is nothing to control for")
-    return {
-        name: evaluate_confound(df, prob_map, cols, anchor, name=name, **kwargs)
-        for name, cols in spec.items()
-    }
+    results = {}
+    for name, cols in spec.items():
+        try:
+            results[name] = evaluate_confound(df, prob_map, cols, anchor, name=name, **kwargs)
+        except (TypeError, ValueError) as e:
+            # The matcher and the metrics are handed arrays, not a confound, so
+            # their refusals ("neg_vecs has NaN...") cannot say which spec entry
+            # they are about; only this loop knows. evaluate_confound's own
+            # refusals already open with the name. A subclass is not one of this
+            # package's refusals (prob_map is the caller's object, and may raise
+            # its own), so it passes through as it is.
+            if type(e) not in (TypeError, ValueError) or str(e).startswith(f"{name}: "):
+                raise
+            raise type(e)(f"{name}: {e}") from e
+    return results
 
 
 def battery_passes(results: Mapping[str, ConfoundResult]) -> bool:

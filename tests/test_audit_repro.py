@@ -457,13 +457,6 @@ def test_balance_report_column_names_are_refused_or_reproducible_across_hash_see
     assert len(set(as_set.values())) == 1, as_set
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "evaluate_confound(columns=<set>) materialises the set in hash order, so "
-        "the ConfoundResult (its balance report) differs between processes"
-    ),
-)
 def test_evaluate_confound_column_set_is_refused_or_reproducible_across_hash_seeds():
     # Positive control: the same columns as a list reproduce in every child,
     # and match this process.

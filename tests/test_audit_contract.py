@@ -243,6 +243,7 @@ _SIGNATURES = {
         ("require_selective_match", _KW, True),
         ("bootstrap_n", _KW, 2000),
         ("seed", _KW, 42),
+        ("max_ci_width", _KW, None),
     ],
     "format_battery": [("results", _PK, _REQ), ("anchor", _PK, _REQ)],
     "grouped_delta_ci": [
@@ -694,9 +695,11 @@ def test_every_keyword_the_readme_tells_a_battery_user_to_pass_is_accepted():
         bootstrap_n=50,
     )
     assert res["gc"].balance is not None and res["gc"].match_selective is True
-    # Negative control: a keyword the README does not name is not silently taken.
-    with pytest.raises(TypeError, match=r"unexpected keyword argument 'max_ci_width'"):
-        cc.run_battery(df, probs, {"gc": ["gc"]}, 0.8, max_ci_width=0.2)
+    # Negative control: a keyword the README does not name is not silently
+    # taken. (It was max_ci_width, which the README's verdict table does name.)
+    assert "min_ci_width" not in README
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'min_ci_width'"):
+        cc.run_battery(df, probs, {"gc": ["gc"]}, 0.8, min_ci_width=0.2)
 
 
 # --- defects found by this audit ---------------------------------------------
@@ -767,32 +770,21 @@ def test_a_permutation_of_small_values_is_not_called_identical():
     assert _outcome(cc.assert_ablation_changed_input, real, shuffled) == ("ok", None)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="AurocCI accepts values outside [0, 1]; excludes_chance is True for a percent CI",
-)
 def test_an_auroc_interval_outside_0_1_is_refused():
     # Positive controls: a proper interval, including both ends of the range.
     assert cc.verdict(cc.AurocCI(0.70, 0.65, 0.75), 0.72) == cc.ROBUST
     assert cc.AurocCI(1.0, 0.0, 1.0) == cc.AurocCI(1.0, 0.0, 1.0)
-    # Fixed on master: verdict() now runs recovery() before the width cap, so a
-    # percent interval is refused with or without max_ci_width (it returned
-    # confound-robust, then inconclusive with a cap).
-    for cap in (None, 0.5):
-        with pytest.raises(ValueError) as exc:
-            cc.verdict(cc.AurocCI(70.0, 10.0, 90.0), 0.72, max_ci_width=cap)
-        assert str(exc.value) == (
-            "auroc must be an AUROC, a finite number in [0, 1]; got 70.0. Recovery is a "
-            "ratio of distances from chance, so NaN, an infinity or a percentage would "
-            "rescale every verdict silently."
+    # Was a strict xfail: a percent interval was built, and its own
+    # excludes_chance answered that it "clears chance". The interval type is
+    # where the [0, 1] invariant belongs (as lo <= hi does), so verdict() never
+    # sees one: neither the interval clear of 0.5 nor the one astride it.
+    for lo, hi in ((65.0, 75.0), (10.0, 90.0)):
+        kind, value = _outcome(cc.AurocCI, 70.0, lo, hi)
+        assert kind == "refused", (kind, value)
+        assert str(value) == (
+            f"AurocCI holds AUROCs, so point, lo and hi must lie in [0, 1]; got point=70.0, "
+            f"lo={lo}, hi={hi}. An interval in percent would read as clearing chance."
         )
-    # Still open: the interval itself is built, and its own property answers
-    # for it -- a percent interval "clears chance". What the caller sees:
-    assert cc.AurocCI(70.0, 65.0, 75.0).excludes_chance is True
-    # The interval type is where the [0, 1] invariant belongs (as lo <= hi does).
-    kind, value = _outcome(cc.AurocCI, 70.0, 65.0, 75.0)
-    assert kind == "refused", (kind, value)
 
 
 def test_recovery_refuses_an_anchor_that_is_not_an_auroc():
