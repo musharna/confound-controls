@@ -427,8 +427,8 @@ import confound_controls as cc
 from confound_controls.balance import balance_report
 balance = balance_report([[0.0], [1.0], [2.0]], [[0.5], [1.5], [2.5], [9.0]],
                          [[0.0], [1.0]], [[0.5], [1.5]], columns=["gc"])
-result = cc.ConfoundResult("gc", cc.AurocCI(0.75, 0.6, 0.9), 0.5, cc.PARTIAL, 2, 2,
-                           False, True, [2], balance)
+result = cc.ConfoundResult("gc", cc.AurocCI(0.75, 0.6, 0.9), 0.25 / 0.3, cc.PARTIAL,
+                           2, 2, False, True, [2], balance)
 print(cc.format_battery({"gc": result}, 0.8))
 print(balance.format())
 try:
@@ -480,7 +480,7 @@ def test_reports_and_refusals_print_under_an_ascii_posix_locale():
         columns=["gc"],
     )
     result = cc.ConfoundResult(
-        "gc", cc.AurocCI(0.75, 0.6, 0.9), 0.5, cc.PARTIAL, 2, 2, False, True, [2], balance
+        "gc", cc.AurocCI(0.75, 0.6, 0.9), 0.25 / 0.3, cc.PARTIAL, 2, 2, False, True, [2], balance
     )
     expected = "\n".join(
         [

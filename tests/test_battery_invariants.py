@@ -316,7 +316,9 @@ def test_each_flag_is_printed_exactly_when_its_condition_holds_and_in_order(
     if not selective:
         want += "  [VACUOUS CONTROL: whole pool used]"
     if smd is not None and abs(smd) > 0.1:
-        want += f"  [IMBALANCED: max |SMD| = {abs(smd):.3f}]"
+        # 0.1000001 is over the bar, and is printed so that it reads as over it.
+        shown = "0.1000001" if smd == 0.1000001 else f"{abs(smd):.3f}"
+        want += f"  [IMBALANCED: max |SMD| = {shown}]"
     assert flags == want
 
 

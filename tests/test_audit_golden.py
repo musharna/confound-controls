@@ -50,6 +50,10 @@ def _report(columns, before, after, ratios):
     )
 
 
+# The anchor a recovery of 0.6789 at AUROC 0.71234 comes from: 0.21234 / 0.6789 + 0.5.
+_ANCHOR = 0.81277
+
+
 def _result(balance=None):
     return ConfoundResult(
         name="gc",
@@ -184,11 +188,11 @@ def test_require_balanced_never_prints_a_value_that_reads_as_within_the_threshol
 
 def test_imbalanced_flag_never_prints_a_value_that_reads_as_balanced():
     def flagged(smd_after):
-        text = format_battery({"gc": _result(_report(["gc"], [0.5], [smd_after], [1.0]))}, 0.9)
+        text = format_battery({"gc": _result(_report(["gc"], [0.5], [smd_after], [1.0]))}, _ANCHOR)
         return float(re.search(r"max \|SMD\| = (\S+)\]", text).group(1))
 
     # Positive control: the flag on a clear imbalance, pinned whole.
-    text = format_battery({"gc": _result(_report(["gc"], [0.5], [0.2], [1.0]))}, 0.9)
+    text = format_battery({"gc": _result(_report(["gc"], [0.5], [0.2], [1.0]))}, _ANCHOR)
     assert text.splitlines()[2] == f"  gc                 {_ROW}  [IMBALANCED: max |SMD| = 0.200]"
     assert flagged(0.1004) > 0.1
     assert flagged(math.nextafter(0.1, 1)) > 0.1  # as close to the line as a float gets
@@ -240,15 +244,15 @@ def test_format_battery_prints_a_non_str_key_like_its_str():
     # Positive control: the str key "1", pinned whole.
     expected = "\n".join(
         [
-            "confound battery (anchor AUROC=0.9000)",
+            "confound battery (anchor AUROC=0.8128)",
             "",
             f"  1                  {_ROW}",
             "",
             "BATTERY PASS: True",
         ]
     )
-    assert format_battery({"1": res}, 0.9) == expected
-    assert format_battery({1: res}, 0.9) == expected
+    assert format_battery({"1": res}, _ANCHOR) == expected
+    assert format_battery({1: res}, _ANCHOR) == expected
 
 
 # --- MatchResult refusals ----------------------------------------------------------

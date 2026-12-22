@@ -17,6 +17,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   unchanged; the others are new draws, on random sequences 55% of shuffles at
   12 bases and 74% at 200 or more. Pin 0.4.0 to reproduce an ablation made with
   it.
+- `format_battery` refuses an `anchor` its results were not scored against,
+  naming the confound. It printed any anchor above recoveries and verdicts
+  measured from another one: a result scored at 0.629 printed under 0.70 read
+  "recovery=0.93", which against 0.70 is 0.60. A result built by hand needs a
+  recovery that follows from its AUROC and the anchor, to within 0.005.
 
 ### Fixed
 

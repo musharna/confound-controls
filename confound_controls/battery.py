@@ -304,6 +304,22 @@ def battery_passes(results: Mapping[str, ConfoundResult]) -> bool:
 
 
 def format_battery(results: Mapping[str, ConfoundResult], anchor: float) -> str:
+    """The battery as text, one line per confound, then the overall pass or fail.
+
+    `anchor` is the one the results were scored against. Another one is refused:
+    it would head the table with a baseline the recoveries below it, and the
+    verdicts, were not measured from.
+    """
+    for name, r in results.items():
+        expected = recovery(r.ci.point, anchor)
+        # Close, not equal: a recovery read back from a rounded table still is
+        # this anchor's, to the 2 places printed below.
+        if not abs(r.recovery - expected) <= 0.005:
+            raise ValueError(
+                f"{name}: recovery is {r.recovery:.4g}, but AUROC {r.ci.point:.4f} against "
+                f"anchor {anchor:.4f} is a recovery of {expected:.4g}; pass the anchor the "
+                f"results were scored against"
+            )
     lines = [f"confound battery (anchor AUROC={anchor:.4f})", ""]
     for name, r in results.items():
         flag = (

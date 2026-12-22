@@ -295,7 +295,7 @@ def _hand_result(name, verdict_, *, complete=True, selective=True, unmatched=(),
     return ConfoundResult(
         name=name,
         ci=AurocCI(point=0.71234, lo=0.61234, hi=0.81234),
-        recovery=0.6789,
+        recovery=0.6789,  # (0.71234 - 0.5) / (0.81277 - 0.5), the anchor printed below
         verdict=verdict_,
         n_positives=12,
         n_matched_negatives=12,
@@ -357,9 +357,9 @@ def test_format_battery_text_is_pinned_character_for_character():
         "vac": _hand_result("vac", ROBUST, selective=False),
     }
     row = "AUROC=0.7123 CI[0.6123,0.8123] recovery=0.68 npos=12 -> "
-    assert format_battery(results, 0.876543) == "\n".join(
+    assert format_battery(results, 0.81277) == "\n".join(
         [
-            "confound battery (anchor AUROC=0.8765)",
+            "confound battery (anchor AUROC=0.8128)",
             "",
             f"  gc                 {row}confound-robust",
             (
@@ -376,9 +376,9 @@ def test_format_battery_text_is_pinned_character_for_character():
         ]
     )
     # A battery of one clean robust result passes, and says so.
-    assert format_battery({"gc": results["gc"]}, 0.876543) == "\n".join(
+    assert format_battery({"gc": results["gc"]}, 0.81277) == "\n".join(
         [
-            "confound battery (anchor AUROC=0.8765)",
+            "confound battery (anchor AUROC=0.8128)",
             "",
             f"  gc                 {row}confound-robust",
             "",
@@ -403,9 +403,9 @@ def test_format_battery_prints_names_that_are_not_strings(key):
         "gc": _hand_result("gc", ROBUST, balance=_hand_balance(0.05)),
         key: _hand_result(key, DRIVEN, balance=_hand_balance(0.05)),
     }
-    assert format_battery(results, 0.876543) == "\n".join(
+    assert format_battery(results, 0.81277) == "\n".join(
         [
-            "confound battery (anchor AUROC=0.8765)",
+            "confound battery (anchor AUROC=0.8128)",
             "",
             # Positive control: the str row is byte-identical to the pinned one.
             f"  gc                 {row}confound-robust",
