@@ -208,7 +208,7 @@ def test_format_strings_in_names_are_printed_literally(label):
     assert cc.format_battery({label: result}, 0.8).splitlines()[2] == f"  {label:18s} {tail}"
 
     report = cc.BalanceReport([label], [0.5], [0.05], [1.0], 10, 10)
-    assert report.format().splitlines()[1] == f"  {label:8s}       0.500      0.050    1.000"
+    assert report.format().splitlines()[1] == f"  {label:8s}       0.500      0.050      1.000"
 
 
 @pytest.mark.parametrize(
@@ -539,7 +539,7 @@ def test_a_negative_attempt_count_is_refused():
     seq = "ACGTTGCAACGGTACCATGA"
     assert cc.dinucleotide_shuffle(seq, 1, attempts=0) == cc.ShuffleResult(seq, False, 0)
     assert cc.dinucleotide_shuffle(seq, 1) == cc.ShuffleResult(  # positive control
-        "ATGTAACACGGTTGACCGCA", True, 2
+        "AATTGCCACGTACACGTGGA", True, 11
     )
     with pytest.raises(ValueError) as refused:
         cc.dinucleotide_shuffle(seq, 1, attempts=-3)
@@ -608,8 +608,8 @@ _RETRY_SEQ = "AGGACGCGGAGACCGAAGCGGCCGAAGAGCGAGAAGACACT"
 
 def test_a_large_float_seed_retries_with_fresh_draws():
     ints = [cc.dinucleotide_shuffle(_RETRY_SEQ, k) for k in range(1, 41)]
-    assert sum(not r.changed for r in ints) == 6  # positive control
-    assert sum(not cc.dinucleotide_shuffle(_RETRY_SEQ, float(k)).changed for k in range(1, 41)) == 6
+    assert sum(not r.changed for r in ints) == 8  # positive control
+    assert sum(not cc.dinucleotide_shuffle(_RETRY_SEQ, float(k)).changed for k in range(1, 41)) == 8
     large = [cc.dinucleotide_shuffle(_RETRY_SEQ, 1e300 * k) for k in range(1, 41)]
     assert sum(not r.changed for r in large) <= 20
 

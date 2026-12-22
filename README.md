@@ -242,12 +242,17 @@ absent — which reads as the model _surviving_ it:
 All three now report. `ShuffleResult.changed`, `ControlSpan.disjoint`, and a
 `min_groups` floor, each with a `require_*` that raises.
 
-The Altschul-Erikson shuffle itself is ported unchanged — **including its
-determinism fix**. Using `set(graph)` for the vertex list made `rng.choice`
+The Altschul-Erikson shuffle itself is ported with one change, below, and
+**with its determinism fix**. Using `set(graph)` for the vertex list made `rng.choice`
 consume the PRNG in a different order per process (set iteration depends on the
 randomized hash of string keys), so the same `(seq, seed)` produced different
 shuffles run to run. A same-process test cannot catch that; the suite runs four
 subprocesses and compares.
+
+The change is where a retry draws from. The source reseeded a failed attempt
+from `seed + 7919 * k`, the starting seed of another call, so seeds 7919 apart
+usually gave the same shuffle. A retry now goes on with the call's own stream.
+Shuffles that needed a retry differ from 0.4.0 for the same seed.
 
 ## Not extracted
 

@@ -217,11 +217,6 @@ def _unpenalised_logit(pos, neg):
     return logit[: len(pos)], logit[len(pos) :]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="propensity_logit refuses an overlapping fit as 'separation' once one sample's logit exceeds _LOGIT_LIMIT=30",
-)
 def test_one_outlying_positive_is_not_called_separation():
     # Positive control: an outlier at 80 gives a fitted logit of ~28, and
     # the Newton fit agrees with scikit-learn's unpenalised one.
@@ -231,8 +226,8 @@ def test_one_outlying_positive_is_not_called_separation():
     np.testing.assert_allclose(got[0], want[0], atol=1e-6)
     np.testing.assert_allclose(got[1], want[1], atol=1e-6)
     # The same classes, the outlier at 120. The classes still overlap, so the
-    # MLE exists (scikit-learn finds it, slope unchanged), but one fitted
-    # logit is ~42 > 30 and the fit is refused as "the confounds separate
+    # MLE exists (scikit-learn finds it, slope unchanged). One fitted logit is
+    # ~42, and any logit past 30 used to be refused as "the confounds separate
     # positives from negatives (almost) perfectly".
     pos = np.vstack([_OVERLAP_POS, [[120.0]]])
     want = _unpenalised_logit(pos, _OVERLAP_NEG)

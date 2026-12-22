@@ -300,12 +300,13 @@ def test_separation_and_collinearity_end_the_newton_loop_early(solves):
     # Positive control: overlapping classes converge, in four steps.
     propensity_logit([[0.0], [1.0]], [[0.5], [2.0], [-1.0]])
     assert len(solves) == 4
-    # Perfect separation: the logit runs past +-30 on the 12th step, which ends
-    # the loop -- 12 solves, not the 100 of the cap.
+    # Perfect separation: each step moves the logits out by about 1, and once
+    # every one is past +-30 nothing holds the fit and the loop ends, well short
+    # of the 100 of the cap. (A bound: the last steps' rounding is LAPACK's.)
     solves.clear()
     with pytest.raises(ValueError, match=r"^the propensity model did not converge"):
         propensity_logit([[2.0], [3.0]], [[0.0], [1.0]])
-    assert len(solves) == 12
+    assert 12 < len(solves) <= 40
     # A duplicated column makes the Hessian singular: the first solve raises
     # LinAlgError and nothing is retried.
     solves.clear()
@@ -502,16 +503,16 @@ def test_a_knockout_shuffles_the_span_and_never_reads_the_flanks(monkeypatch):
     res = knockout_span(seq, start, end, seed=0)
     # Positive control: the span changed, its counts held, the flanks are the
     # same bytes.
-    assert res.changed and res.attempts == 3
+    assert res.changed and res.attempts == 2
     assert res.sequence[:start] == seq[:start] and res.sequence[end:] == seq[end:]
     assert original(res.sequence[start:end]) == original(seq[start:end])
-    # The work: two attempts rejected by the connectivity check before any walk,
+    # The work: one attempt rejected by the connectivity check before any walk,
     # then one count check on the 40-base walk and one on the 40-base input.
     # Nothing proportional to the 100,000-base sequence.
     assert counted == [40, 40]
 
 
-def test_a_shuffle_constructs_one_prng_plus_one_per_failed_attempt(monkeypatch):
+def test_a_shuffle_constructs_one_prng_however_many_attempts_fail(monkeypatch):
     built = []
 
     class CountingRandom(random.Random):
@@ -524,23 +525,22 @@ def test_a_shuffle_constructs_one_prng_plus_one_per_failed_attempt(monkeypatch):
     assert dinucleotide_shuffle("AC", seed=0) == ShuffleResult("AC", False, 0)
     assert built == []
     # The pinned shuffles of tests/test_sequence.py: seed 0 is accepted on the
-    # first draw (one PRNG), seed 1 on the third (the first, and two reseeds).
+    # first draw, seed 1 on the second. Each call seeds one PRNG, with the seed
+    # it was given and nothing derived from it, so no two seeds share a stream.
     seq = "ACGTACGTTGCAACGTTTGCAGGCATACG"
     assert dinucleotide_shuffle(seq, seed=0).attempts == 1
     assert built == [0]
     built.clear()
-    assert dinucleotide_shuffle(seq, seed=1).attempts == 3
-    assert built == [1, 1 + 7919, 1 + 2 * 7919]
-    # "ACG"*40 + "T" with seed 1 fails all 50 attempts (tests/test_sequence.py):
-    # the first PRNG, and a reseed after each failure.
+    assert dinucleotide_shuffle(seq, seed=1).attempts == 2
+    assert built == [1]
+    # "ACG"*40 + "T" with seed 1 fails all 50 attempts (tests/test_sequence.py).
     built.clear()
     seq = "ACG" * 40 + "T"
     assert dinucleotide_shuffle(seq, seed=1) == ShuffleResult(seq, False, 50)
-    assert built == [1] + [1 + 7919 * k for k in range(1, 51)]
-    # A str seed is made a number once, by one extra PRNG, then retried as above.
+    assert built == [1]
     built.clear()
     dinucleotide_shuffle(seq, seed="s")
-    assert len(built) == 52 and built[:2] == ["s", "s"]
+    assert built == ["s"]
 
 
 def test_shift_counting_list_tells_a_front_pop_from_a_back_pop():

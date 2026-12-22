@@ -255,23 +255,23 @@ def test_every_entry_point_is_byte_identical_across_hash_seeds_and_processes():
 
 def test_str_and_bytes_seeds_reproduce_across_hash_seeds_on_the_retry_path():
     lines = _scenario_lines()
-    # The retry path reseeds from `base + 7919 * k`, where a str or bytes
-    # seed's base comes from random.Random(seed) -- sha512, not hash() -- so it
-    # must not move with the hash seed. These two need more than one attempt.
+    # random.Random seeds a str or bytes by sha512, not hash(), and a retry goes
+    # on drawing from that stream, so it must not move with the hash seed. These
+    # two need more than one attempt.
     assert lines["shuffle_bytes"] == (
-        "ShuffleResult(sequence='ATCTACTTACAGCCGCGAATTTGCACGCAAAGGTGCATGG', "
-        "changed=True, attempts=12)"
+        "ShuffleResult(sequence='ACAGCACGTATTTAATGCTCCGATTGGCGCAACAAGGCTG', "
+        "changed=True, attempts=8)"
     )
     assert lines["knockout_span"] == (
-        "ShuffleResult(sequence='ACGTTGCAACCATCTGCAGATGCGCAATTAGGGCTTAACG', "
-        "changed=True, attempts=3)"
+        "ShuffleResult(sequence='ACGTTGCAATGCATTCCTAAGCATGGACAGCGGCTTAACG', "
+        "changed=True, attempts=4)"
     )
     assert set(_probe("shuffle_str_seed").values()) == {lines["shuffle_str"]}
     # random.Random seeds a str by its UTF-8 bytes, so both spellings agree.
     assert lines["shuffle_str"] == lines["shuffle_bytes"]
     # Positive control: the seed is read -- the next str seed, another shuffle.
     other = cc.dinucleotide_shuffle(SEQ, "promoter-18").sequence
-    assert other != "ATCTACTTACAGCCGCGAATTTGCACGCAAAGGTGCATGG"
+    assert other != "ACAGCACGTATTTAATGCTCCGATTGGCGCAACAAGGCTG"
 
 
 # --- Within one process: repeated calls, exact pins, seeds honoured ----------

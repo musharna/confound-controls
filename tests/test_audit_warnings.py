@@ -314,8 +314,8 @@ def test_balance_is_silent_and_exact():
     )
     table = (
         "  confound  SMD before  SMD after  var ratio\n"
-        "  const          0.000      0.000        -\n"
-        "  flag           0.707      0.000        -"
+        "  const          0.000      0.000          -\n"
+        "  flag           0.707      0.000          -"
     )
     assert _recorded(report.format) == (table, [])
     assert _recorded(report.balanced) == (True, [])
@@ -382,7 +382,7 @@ def test_the_sequence_entry_points_are_silent_and_exact():
     _filter_is_live()
     assert _recorded(cc.dinucleotide_counts, "ACGA") == ({"AC": 1, "CG": 1, "GA": 1}, [])
     assert _recorded(cc.dinucleotide_shuffle, _NEEDS_A_RETRY, 3) == (
-        ShuffleResult("ACAGAGCCACCACCGCGAACT", True, 20),
+        ShuffleResult("ACGAGCAAGACCCGCACACCT", True, 5),
         [],
     )
     # Every seed type random.Random documents on every supported Python.
@@ -393,7 +393,7 @@ def test_the_sequence_entry_points_are_silent_and_exact():
             [],
         ), seed
     assert _recorded(cc.knockout_span, _SEQ, 4, 20, 7) == (
-        ShuffleResult("ACGTACAACGTTGCGTTTGCAGGCATACG", True, 2),
+        ShuffleResult("ACGTACAACGTTTGTTGCGCAGGCATACG", True, 9),
         [],
     )
     for make, start in (

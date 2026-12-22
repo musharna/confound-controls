@@ -4,8 +4,42 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ## [Unreleased]
 
+### Changed
+
+- **`dinucleotide_shuffle` (and so `knockout_span`) gives a different shuffle
+  for a seed whose first attempt failed.** A retry reseeded from
+  `seed + 7919 * k`, which is where the call for that seed starts, so seeds s
+  and s + 7919 returned the same shuffle 78% of the time on the benchmark's
+  14-mer (1.4% is chance), and consecutive seeds did not draw uniformly
+  (p = 0.002). A null built from `range(n)` seeds with n > 7919 repeated most of
+  its later draws. A failed attempt now goes on drawing from the call's own
+  stream: 1.6%, and p = 0.80. A shuffle that succeeded on its first attempt is
+  unchanged; the others are new draws, on random sequences 55% of shuffles at
+  12 bases and 74% at 200 or more. Pin 0.4.0 to reproduce an ablation made with
+  it.
+- `format_battery` refuses an `anchor` its results were not scored against,
+  naming the confound. It printed any anchor above recoveries and verdicts
+  measured from another one: a result scored at 0.629 printed under 0.70 read
+  "recovery=0.93", which against 0.70 is 0.60. A result built by hand needs a
+  recovery that follows from its AUROC and the anchor, to within 0.005.
+
 ### Fixed
 
+- `propensity_logit`, and so `match_negatives(method="propensity")`, refused
+  classes that overlap as separated once any one sample's fitted logit passed
+  30, which a single extreme sample does. It now refuses when the samples short
+  of 30 leave a coefficient undetermined, which is what separation does to
+  them, ties on the boundary included. Against an exact linear-program test on
+  36,000 generated data sets it refused every separated one and fitted every
+  overlapping one. Fits that were accepted before are unchanged. An extreme
+  sample still widens a caliper for every sample, as `caliper` is in standard
+  deviations of the logit.
+- Three outputs said less than they knew. `BalanceReport.format` printed the
+  variance ratio 2 characters left of its label. `format_battery` rounded an
+  |SMD| of 0.1004 to `[IMBALANCED: max |SMD| = 0.100]`, which reads as within
+  the 0.1 bar; it now prints as many digits as it takes to read as over it.
+  `match_negatives` and `propensity_logit` refuse differing confound counts
+  naming `pos_vecs` and `neg_vecs`, not "positives" and "negatives".
 - `run_battery` and `evaluate_confound` had no `max_ci_width`, so the
   `inconclusive` verdict the README offers "opt in via `max_ci_width`" could
   not be had from a battery. Both now take it and pass it to `verdict`. The
@@ -242,8 +276,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `require_changed()` blamed the sequence (seeds 2 and 3 of the README's
   `[8:20]` knockout, which the README counted as inert). A walk that rebuilds
   the input now ends the loop only when it is the one walk the counts allow
-  (`"ACA"`, a homopolymer, `"ACG"*40 + "T"`), which those still return on
-  the same attempt as before; otherwise the next attempt is drawn. The
+  (`"ACA"`, a homopolymer, `"ACG"*40 + "T"`); otherwise the next attempt is
+  drawn. The
   README's inert-knockout figure is re-measured on `[10:20]`, and
   BENCHMARK.md notes the re-measured shuffle rows: draws are uniform over the
   valid sequences other than the input, which `bench/run.py` now scores.
@@ -251,13 +285,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   arithmetic for a float seed, which rounds back to the seed from about
   2**66 (and an infinity absorbs it), so every retry replayed the first
   attempt and a reshufflable sequence came back unchanged after 50 attempts.
-  A finite float seed's retries are now computed exactly, and an infinite one
-  is made a number once by `random.Random`, as a str seed is. Every int, str
-  and bytes seed shuffles exactly as before, and so does every float seed
-  whose sum was exact: a whole number below 2**53, or a fraction such as 0.25.
-  A seed whose fraction the float sum rounded (0.1, 0.3) is retried from the
-  exact sum, so a shuffle that needed a retry differs for it (146 of the 200
-  seeds k/10 on a 21-mer that needs one).
+  Nothing is added to a seed any more (see Changed), so a retry works for every
+  seed `random.Random` takes.
 - On Python 3.10 `dinucleotide_shuffle` handed any hashable seed to
   `random.Random`, which seeds it by `hash()` with a `DeprecationWarning`: a
   tuple seed followed `PYTHONHASHSEED` from one process to the next, and

@@ -193,8 +193,8 @@ def test_a_negative_attempts_count_is_refused_or_reports_a_real_count():
 
 
 # Shuffleable sequences whose last base occurs once, so most attempts fail the
-# connectivity check and the retry reseed (`base + 7919 * k`) is reached. Each
-# shuffles on every int seed 0..9.
+# connectivity check and the retry is reached. Each shuffles on 8 or more of
+# the int seeds 0..9.
 _RETRY_SEQUENCES = [
     "GGCAAAGACCAGAGCGGAAGGGACAGGAGAT",
     "ACACCAGAGGCCGCGCGCAACCGGAAGGCGT",
@@ -214,9 +214,9 @@ def test_a_large_float_seed_retries_from_fresh_states():
         return sum(cc.dinucleotide_shuffle(s, x).changed for s in _RETRY_SEQUENCES for x in seeds)
 
     # Positive controls: int seeds, big or small, and small float seeds shuffle
-    # 81-100 of these 100 (measured: 100, 89, 81, 81). Under the bug the same
-    # count of float seeds near 2**80 shuffles 4, and inf shuffles none.
-    assert shuffled(range(10)) == 100
+    # 85-93 of these 100 (measured: 88, 93, 85, 88). Under the bug the same
+    # count of float seeds near 2**80 shuffled 4, and inf shuffled none.
+    assert shuffled(range(10)) == 88
     assert shuffled(range(1000, 1010)) >= 60
     assert shuffled([2**80 + i * 2**40 for i in range(10)]) >= 60
     assert shuffled([i + 0.5 for i in range(10)]) >= 60

@@ -379,14 +379,14 @@ def test_balance_report_format_puts_each_value_under_its_heading():
     assert long.smd_after == pytest.approx([-0.25 / sd], abs=0, rel=1e-15)
     assert long.format().splitlines() == [
         "  confound      SMD before  SMD after  var ratio",
-        "  log_basemean      -0.392     -0.196    0.444",
+        "  log_basemean      -0.392     -0.196      0.444",
     ]
 
     short = balance_report(pos, neg, mpos, mneg, columns=["gc"])
     header, row = short.format().splitlines()
     assert header == "  confound  SMD before  SMD after  var ratio"
     # Each right-aligned value must end where its heading ends, as above.
-    assert row == "  gc            -0.392     -0.196    0.444", row
+    assert row == "  gc            -0.392     -0.196      0.444", row
 
 
 # --- the success path is silent apart from what it returns ------------------

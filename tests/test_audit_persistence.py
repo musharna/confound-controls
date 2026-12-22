@@ -426,19 +426,18 @@ def test_a_result_pickled_by_another_process_equals_this_process_result(small, t
 
 def test_a_shuffle_seed_persisted_as_a_float_shuffles_as_the_int_it_was():
     # A seed written to JSON by another tool, or to a CSV column that also
-    # holds a NaN, comes back as 7.0. random.Random hashes it to 7, and the
-    # retry arithmetic (base + 7919 * k) must keep it there too. On this
-    # input seed 4 shuffles on the first attempt and 1, 3, 7, 8 only after
+    # holds a NaN, comes back as 7.0. random.Random hashes it to 7, so the first
+    # attempt and every retry must be the ones 7 gives. On this input seed 4 shuffles on the first attempt and 1, 3, 7, 8 only after
     # retries; on "ACG"*40+"T" seed 1 exhausts all 50 attempts.
     seq = "ACGGTCAGTTGCAACGCTTGCAGGCAACGAGCAGCAGCAT"
     seeds = (4, 1, 3, 7, 8)
-    assert [dinucleotide_shuffle(seq, s).attempts for s in seeds] == [1, 5, 4, 22, 6]
+    assert [dinucleotide_shuffle(seq, s).attempts for s in seeds] == [1, 4, 16, 2, 14]
     for seed in seeds:
         as_int = dinucleotide_shuffle(seq, seed)
         assert as_int.changed, seed
         assert dinucleotide_shuffle(seq, float(seed)) == as_int, seed
         assert dinucleotide_shuffle(seq, np.float64(seed)) == as_int, seed
-    assert dinucleotide_shuffle(seq, 7.0).sequence == "AACAATGCGTCAGCTTTGCAGCAGCGGGCGACACAGCAGT"
+    assert dinucleotide_shuffle(seq, 7.0).sequence == "ACAAGCGCAGCTTGGACACAGTGCAAGCAGGCATCGCGTT"
     exhausted = dinucleotide_shuffle("ACG" * 40 + "T", 1)
     assert (exhausted.changed, exhausted.attempts) == (False, 50)
     assert dinucleotide_shuffle("ACG" * 40 + "T", 1.0) == exhausted

@@ -44,13 +44,13 @@ def _msg(text: str) -> str:
 
 # A 50-base sequence whose last base, T, occurs once: the one edge into it must
 # be drawn as its predecessor's last edge, so many seeds need a retry (whose
-# reseed is where #44 and review #44 broke) and every success is a real change.
+# old reseed is where #44 and review #44 broke) and every success is a real change.
 SEQ = "ACGGACCAGAGCCGAAGCACGGCAGCAGACCGAGGACGCAACGGAGCCAT"
-# Seed 0 succeeds on attempt 15 with this shuffle; seed 3 on attempt 29.
-SEQ_SEED0 = "ACACCAGAGGGGACCACCAAGCAGAAGCGCGCCGCGGACGCAGAGACGAT"
-SEQ_SEED3 = "ACAGCGCAGAGCCAAGACCGAGGCCACGAGAACGGGGACCGCAGCACGAT"
-# Seed "a" (and b"a", which random.Random seeds identically) on attempt 34.
-SEQ_SEED_A = "AGCACACAAGACGACGGCGCCACGAGGCGAGCGAGAACCCCAGAGGGCAT"
+# Seed 0 succeeds on attempt 28 with this shuffle; seed 3 on attempt 3.
+SEQ_SEED0 = "AACAACGCAGAGCGCCACGGCCAGCCAGGCAGACCGAGACGACGGAGGAT"
+SEQ_SEED3 = "AACACCGAGCCGGGCAGAGACAGGACAACAGGAGCGACGCCCGAGCGCAT"
+# Seed "c" (and b"c", which random.Random seeds identically) on attempt 23.
+SEQ_SEED_C = "AGCCGGCAGCAAGAGCCGACACCAGCGGGCGGACAACGAGACCACGAGAT"
 
 # Two samples, one per class: each bootstrap resample holds both classes with
 # probability 1/2. With numpy's legacy RandomState, which is stable across
@@ -486,7 +486,7 @@ def test_a6463d4_dinucleotide_shuffle_refuses_a_non_str_sequence():
     ):
         cc.dinucleotide_shuffle(tuple(SEQ), 0)
     # Positive control: the same bases as a str shuffle, seeded.
-    assert cc.dinucleotide_shuffle(SEQ, 0) == cc.ShuffleResult(SEQ_SEED0, True, 15)
+    assert cc.dinucleotide_shuffle(SEQ, 0) == cc.ShuffleResult(SEQ_SEED0, True, 28)
 
 
 # --------------------------------------------------------------------------
@@ -770,8 +770,8 @@ def test_447e3f0_a_nan_confound_is_refused_not_dropped():
 
 def test_247bdb7_a_str_or_bytes_seed_survives_the_retry():
     # Was: the retry computed `seed + 7919 * k`, a TypeError on a str seed.
-    for seed in ("a", b"a"):
-        assert cc.dinucleotide_shuffle(SEQ, seed) == cc.ShuffleResult(SEQ_SEED_A, True, 34)
+    for seed in ("c", b"c"):
+        assert cc.dinucleotide_shuffle(SEQ, seed) == cc.ShuffleResult(SEQ_SEED_C, True, 23)
     # None is OS-seeded, so its outcome cannot be pinned, and about 1 seed in 4
     # exhausts all 50 attempts on SEQ. Assert only what holds for every
     # outcome. Twenty calls all but guarantee the retry runs; it used to crash.
@@ -780,8 +780,8 @@ def test_247bdb7_a_str_or_bytes_seed_survives_the_retry():
         assert _counts_equal(r.sequence, SEQ)
         assert r.changed == (r.sequence != SEQ)
         assert 1 <= r.attempts <= 50
-    # Positive control: an int seed retries exactly as it did before the fix.
-    assert cc.dinucleotide_shuffle(SEQ, 3) == cc.ShuffleResult(SEQ_SEED3, True, 29)
+    # Positive control: an int seed retries as well.
+    assert cc.dinucleotide_shuffle(SEQ, 3) == cc.ShuffleResult(SEQ_SEED3, True, 3)
 
 
 @pytest.mark.skipif(
@@ -792,8 +792,8 @@ def test_355da69_a_numpy_integer_seed_shuffles_as_the_same_int():
     # Was: np.int64(3) was reseeded through random.Random as if it were a str,
     # and np.uint8(3) + 7919 overflowed.
     for seed in (np.int64(3), np.uint8(3)):
-        assert cc.dinucleotide_shuffle(SEQ, seed) == cc.ShuffleResult(SEQ_SEED3, True, 29)
-    assert cc.dinucleotide_shuffle(SEQ, 3) == cc.ShuffleResult(SEQ_SEED3, True, 29)
+        assert cc.dinucleotide_shuffle(SEQ, seed) == cc.ShuffleResult(SEQ_SEED3, True, 3)
+    assert cc.dinucleotide_shuffle(SEQ, 3) == cc.ShuffleResult(SEQ_SEED3, True, 3)
 
 
 # --------------------------------------------------------------------------
@@ -1061,4 +1061,4 @@ def test_1943959_dinucleotide_shuffle_refuses_a_negative_attempts():
         cc.dinucleotide_shuffle(SEQ, 0, attempts=-1)
     # Positive controls: 0 still means "try nothing", and the default budget shuffles.
     assert cc.dinucleotide_shuffle(SEQ, 0, attempts=0) == cc.ShuffleResult(SEQ, False, 0)
-    assert cc.dinucleotide_shuffle(SEQ, 0, attempts=50) == cc.ShuffleResult(SEQ_SEED0, True, 15)
+    assert cc.dinucleotide_shuffle(SEQ, 0, attempts=50) == cc.ShuffleResult(SEQ_SEED0, True, 28)

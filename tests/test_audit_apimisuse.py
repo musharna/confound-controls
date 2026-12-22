@@ -16,6 +16,7 @@ When a defect is fixed its test XPASSes, strict turns that into a failure, and
 the marker comes off.
 """
 
+import dataclasses
 import random
 import re
 
@@ -257,12 +258,6 @@ def test_a_reference_that_is_not_a_pair_is_refused_naming_reference(reference):
 # format_battery
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=MisuseNotCaught,
-    reason="format_battery prints whatever anchor it is given above recoveries "
-    "computed against another one",
-)
 def test_format_battery_refuses_an_anchor_its_results_were_not_scored_against():
     anchor = 0.629
     ci = AurocCI(0.62, 0.58, 0.66)
@@ -293,7 +288,22 @@ def test_format_battery_refuses_an_anchor_its_results_were_not_scored_against():
     # 0.60 -- and against 0.7 this result is not robust at all.
     assert round(recovery(ci.point, 0.7), 2) == 0.6
     assert verdict(ci, 0.7) != ROBUST
-    _refused(ValueError, "anchor", format_battery, {"gc": result}, 0.7)
+    err = _refused(ValueError, "anchor", format_battery, {"gc": result}, 0.7)
+    assert str(err) == (
+        "gc: recovery is 0.9302, but AUROC 0.6200 against anchor 0.7000 is a recovery of 0.6; "
+        "pass the anchor the results were scored against"
+    )
+    # A recovery read back from a table rounded to 2 places is still this anchor's.
+    rounded = dataclasses.replace(result, recovery=0.93)
+    assert format_battery({"gc": rounded}, anchor) == format_battery({"gc": result}, anchor)
+    # A NaN recovery, on a result built by hand, is no anchor's.
+    _refused(
+        ValueError,
+        "anchor",
+        format_battery,
+        {"gc": dataclasses.replace(result, recovery=np.nan)},
+        anchor,
+    )
 
 
 # ---------------------------------------------------------------------------
