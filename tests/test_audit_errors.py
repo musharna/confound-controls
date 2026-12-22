@@ -659,7 +659,7 @@ _GOOD_NEG = [[10.0], [0.0], [5.0]]
             _GOOD_NEG,
             {},
             ValueError,
-            "confound count differs: positives have 2, negatives have 1",
+            "confound count differs: pos_vecs has 2, neg_vecs has 1",
         ),
         (
             np.zeros((2, 0)),
@@ -1466,45 +1466,31 @@ def test_sample_control_span_refuses_malformed_spans_by_name(spans):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="grouped_delta_ci does not refuse missing group labels: a NaN group leaks KeyError "
-    "(np.float64(nan)) from its index lookup and a None beside str labels leaks numpy's sort "
-    "TypeError",
-)
 @pytest.mark.parametrize(
-    "groups",
+    "groups, labelled",
     [
-        np.array([0.0, 1.0, 2.0, 3.0, 4.0, np.nan]),
-        np.array(["a", "b", "c", "d", "e", None], dtype=object),
+        (np.array([0.0, 1.0, 2.0, 3.0, np.nan, np.nan]), [0, 1, 2, 3, 9, 9]),
+        (np.array(["a", "b", "c", "d", None, None], dtype=object), list("abcdzz")),
     ],
     ids=["nan", "none"],
 )
-def test_grouped_delta_ci_refuses_missing_group_labels_by_name(groups):
+def test_grouped_delta_ci_counts_missing_group_labels_as_one_family(groups, labelled):
+    # The docstring's contract since #46, for every label type since #99. This
+    # test used to ask for a refusal, which would break the tests pinning that.
     real, ko = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [0.0] * 6
-    ok = cc.grouped_delta_ci(real, ko, [0, 1, 2, 3, 4, 5], n=50, seed=0)
-    assert ok.mean == 3.5 and ok.n_groups == 6
-    _refuses_naming(
-        (ValueError, TypeError), ["groups"], cc.grouped_delta_ci, real, ko, groups, n=50, seed=0
-    )
+    got = cc.grouped_delta_ci(real, ko, groups, n=50, seed=0)
+    assert got.n_groups == 5
+    assert got == cc.grouped_delta_ci(real, ko, labelled, n=50, seed=0)
+    # Negative control: the two rows as two families give another interval.
+    apart = cc.grouped_delta_ci(real, ko, [0, 1, 2, 3, 4, 5], n=50, seed=0)
+    assert apart.n_groups == 6 and (apart.lo, apart.hi) != (got.lo, got.hi)
 
 
 @pytest.mark.parametrize(
     "pos, neg",
     [
         (np.array([1.0, 2.0, 3.0]), np.array([4.0, 2.5, 6.0])),
-        pytest.param(
-            np.ones((3, 2)),
-            np.ones((3, 3)),
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="propensity_logit refuses mismatched columns as 'confound count differs: "
-                "positives have 2, negatives have 3', naming neither pos_vecs nor neg_vecs; "
-                "test_propensity_logit.py and test_matching.py pin that exact wording",
-            ),
-        ),
+        (np.ones((3, 2)), np.ones((3, 3))),
         (np.arange(12.0).reshape(3, 2, 2), np.arange(16.0).reshape(4, 2, 2) % 5),
     ],
     ids=["1-D", "column-count", "3-D"],

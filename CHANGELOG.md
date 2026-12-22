@@ -14,11 +14,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   (p = 0.002). A null built from `range(n)` seeds with n > 7919 repeated most of
   its later draws. A failed attempt now goes on drawing from the call's own
   stream: 1.6%, and p = 0.80. A shuffle that succeeded on its first attempt is
-  unchanged; the others, roughly half to three quarters of seeds depending on
-  the sequence, are new draws. Pin 0.4.0 to reproduce an ablation made with it.
+  unchanged; the others are new draws, on random sequences 55% of shuffles at
+  12 bases and 74% at 200 or more. Pin 0.4.0 to reproduce an ablation made with
+  it.
 
 ### Fixed
 
+- Three outputs said less than they knew. `BalanceReport.format` printed the
+  variance ratio 2 characters left of its label. `format_battery` rounded an
+  |SMD| of 0.1004 to `[IMBALANCED: max |SMD| = 0.100]`, which reads as within
+  the 0.1 bar; it now prints as many digits as it takes to read as over it.
+  `match_negatives` and `propensity_logit` refuse differing confound counts
+  naming `pos_vecs` and `neg_vecs`, not "positives" and "negatives".
 - `run_battery` and `evaluate_confound` had no `max_ci_width`, so the
   `inconclusive` verdict the README offers "opt in via `max_ci_width`" could
   not be had from a battery. Both now take it and pass it to `verdict`. The

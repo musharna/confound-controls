@@ -314,7 +314,7 @@ def test_groups_with_different_confound_counts_are_refused_by_name(n_pos_cols, n
     # dimensions except for the concatenation axis must match exactly".
     pos = np.column_stack([BIN_POS] * n_pos_cols)
     neg = np.column_stack([BIN_NEG] * n_neg_cols)
-    message = f"confound count differs: positives have {n_pos_cols}, negatives have {n_neg_cols}"
+    message = f"confound count differs: pos_vecs has {n_pos_cols}, neg_vecs has {n_neg_cols}"
     with pytest.raises(ValueError, match=_whole(message)):
         propensity_logit(pos, neg)
     # Positive control: the same groups with matching confound counts fit.

@@ -207,8 +207,8 @@ def _require_same_confounds(pos_vecs: np.ndarray, neg_vecs: np.ndarray) -> None:
         raise ValueError("pos_vecs and neg_vecs must both be 2-D")
     if pos_vecs.shape[1] != neg_vecs.shape[1]:
         raise ValueError(
-            f"confound count differs: positives have {pos_vecs.shape[1]}, "
-            f"negatives have {neg_vecs.shape[1]}"
+            f"confound count differs: pos_vecs has {pos_vecs.shape[1]}, "
+            f"neg_vecs has {neg_vecs.shape[1]}"
         )
 
 

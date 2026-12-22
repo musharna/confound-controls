@@ -250,7 +250,7 @@ class BalanceReport:
         for c, b, a, v in zip(
             self.columns, self.smd_before, self.smd_after, self.variance_ratio_after
         ):
-            ratio = "      -" if np.isnan(v) else f"{v:7.3f}"
+            ratio = "        -" if np.isnan(v) else f"{v:9.3f}"
             lines.append(f"  {c!s:{width}s}  {b:10.3f}  {a:9.3f}  {ratio}")
         return "\n".join(lines)
 

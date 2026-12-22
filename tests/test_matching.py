@@ -109,7 +109,7 @@ def test_shape_mismatches_raise():
     # Full messages, on arrays whose row and column counts differ: #16 mutant 33
     # reported neg_vecs.shape[1] as its row count and survived a square array.
     with pytest.raises(
-        ValueError, match=r"^confound count differs: positives have 3, negatives have 2$"
+        ValueError, match=r"^confound count differs: pos_vecs has 3, neg_vecs has 2$"
     ):
         match_negatives(np.zeros((2, 3)), list("abcd"), np.zeros((4, 2)))
     with pytest.raises(ValueError, match=r"^neg_ids has 2 entries but neg_vecs has 4 rows$"):

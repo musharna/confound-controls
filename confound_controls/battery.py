@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from ._checks import as_resamples, require_threshold
-from .balance import BalanceReport, balance_report
+from .balance import BalanceReport, _shown_above, balance_report
 from .matching import match_negatives
 from .metrics import AurocCI, bootstrap_auroc, recovery, verdict
 
@@ -314,7 +314,8 @@ def format_battery(results: Mapping[str, ConfoundResult], anchor: float) -> str:
         if not r.match_selective:
             flag += "  [VACUOUS CONTROL: whole pool used]"
         if r.balance is not None and not r.balance.balanced(r.smd_threshold):
-            flag += f"  [IMBALANCED: max |SMD| = {r.balance.max_abs_smd_after:.3f}]"
+            smd = _shown_above(r.balance.max_abs_smd_after, r.smd_threshold)
+            flag += f"  [IMBALANCED: max |SMD| = {smd}]"
         lines.append(
             # !s: a battery may be keyed by any hashable (run_battery takes an
             # int or a tuple), and `{7:18s}` raised, losing every row.

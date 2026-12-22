@@ -314,8 +314,8 @@ def test_balance_is_silent_and_exact():
     )
     table = (
         "  confound  SMD before  SMD after  var ratio\n"
-        "  const          0.000      0.000        -\n"
-        "  flag           0.707      0.000        -"
+        "  const          0.000      0.000          -\n"
+        "  flag           0.707      0.000          -"
     )
     assert _recorded(report.format) == (table, [])
     assert _recorded(report.balanced) == (True, [])

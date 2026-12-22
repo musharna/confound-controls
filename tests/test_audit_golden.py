@@ -77,7 +77,7 @@ _ROW = "AUROC=0.7123 CI[0.6123,0.8123] recovery=0.68 npos=12 -> confound-robust"
 
 def test_balance_table_is_pinned_whole_for_names_wider_than_the_header():
     # width = len("log_basemean") = 12. Rows are f"  {c:12s}  {b:10.3f}  {a:9.3f}  {ratio}",
-    # ratio f"{v:7.3f}" or "      -" for nan.
+    # ratio f"{v:9.3f}" or "        -" for nan.
     report = _report(
         ["log_basemean", "is_cpg", 7],
         [2.0104, -0.5, math.inf],
@@ -86,15 +86,15 @@ def test_balance_table_is_pinned_whole_for_names_wider_than_the_header():
     )
     assert report.format().splitlines() == [
         "  confound      SMD before  SMD after  var ratio",
-        "  log_basemean       2.010     -0.005    1.017",
-        "  is_cpg            -0.500      0.000        -",
-        "  7                    inf       -inf      inf",
+        "  log_basemean       2.010     -0.005      1.017",
+        "  is_cpg            -0.500      0.000          -",
+        "  7                    inf       -inf        inf",
     ]
     assert not report.format().endswith("\n")
     # Positive control: a finite ratio where the nan was renders as a number,
     # and the dash is gone; nothing else on the table moves.
     finite = _report(["log_basemean", "is_cpg"], [2.0104, -0.5], [-0.0049, 0.0], [1.0173, 0.25])
-    assert finite.format().splitlines()[2] == "  is_cpg            -0.500      0.000    0.250"
+    assert finite.format().splitlines()[2] == "  is_cpg            -0.500      0.000      0.250"
 
 
 def test_balance_report_table_from_hand_computed_groups():
@@ -112,15 +112,15 @@ def test_balance_report_table_from_hand_computed_groups():
     assert (report.n_positives_after, report.n_negatives_after) == (3, 3)
     assert report.format() == (
         "  confound    SMD before  SMD after  var ratio\n"
-        "  gc_content      -1.299     -0.866    1.000"
+        "  gc_content      -1.299     -0.866      1.000"
     )
     # Positive control: the positives' SD (2) as the yardstick moves both SMDs
     # to -3/2 and -2/2, and only those two cells change.
     by_pos = balance_report(pos, neg, pos, mneg, columns=["gc_content"], denominator="positives")
-    assert by_pos.format().splitlines()[1] == "  gc_content      -1.500     -1.000    1.000"
+    assert by_pos.format().splitlines()[1] == "  gc_content      -1.500     -1.000      1.000"
     # ...and a 0/1 confound renders its variance ratio as a dash.
     binary = balance_report([1, 1, 0], [0, 0, 0, 1], [1, 1, 0], [0, 1, 0], columns=["has_tata"])
-    assert binary.format().splitlines()[1].endswith("        -")
+    assert binary.format().splitlines()[1].endswith("          -")
 
 
 def test_balance_table_header_lines_up_when_every_name_is_shorter_than_confound():
@@ -137,11 +137,6 @@ def test_balance_table_header_lines_up_when_every_name_is_shorter_than_confound(
     assert _right_edge(row, "0.005") == _right_edge(header, "SMD after")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BalanceReport.format prints the variance ratio 7 wide under the 9-wide "
-    "'var ratio' label, so that column alone ends 2 characters short of its header",
-)
 def test_balance_table_variance_ratio_ends_under_its_label():
     header, row = _report(["log_basemean"], [2.01], [0.005], [1.017]).format().splitlines()
     # Positive control: both SMD columns are right-aligned to their labels.
@@ -187,11 +182,6 @@ def test_require_balanced_never_prints_a_value_that_reads_as_within_the_threshol
 # --- format_battery ---------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="format_battery's IMBALANCED flag rounds |SMD| to 3 places, so a result "
-    "flagged for 0.1004 reads '[IMBALANCED: max |SMD| = 0.100]', i.e. at the line",
-)
 def test_imbalanced_flag_never_prints_a_value_that_reads_as_balanced():
     def flagged(smd_after):
         text = format_battery({"gc": _result(_report(["gc"], [0.5], [smd_after], [1.0]))}, 0.9)
@@ -201,6 +191,7 @@ def test_imbalanced_flag_never_prints_a_value_that_reads_as_balanced():
     text = format_battery({"gc": _result(_report(["gc"], [0.5], [0.2], [1.0]))}, 0.9)
     assert text.splitlines()[2] == f"  gc                 {_ROW}  [IMBALANCED: max |SMD| = 0.200]"
     assert flagged(0.1004) > 0.1
+    assert flagged(math.nextafter(0.1, 1)) > 0.1  # as close to the line as a float gets
 
 
 def _caliper_free_frame():
