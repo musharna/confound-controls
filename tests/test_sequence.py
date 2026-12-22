@@ -121,9 +121,9 @@ def test_short_sequences_are_reported_not_silently_returned():
     [
         # accepted on the first draw of last-edges
         (0, ShuffleResult("ATAACACGGTTTTGTGTACAGCGCGCACG", True, 1)),
-        # two draws rejected by the connectivity check, so the per-attempt
-        # reseed (seed + 7919 * (attempt + 1)) decides the output
-        (1, ShuffleResult("ACACGCGTGTTGTTAACATTAGGCGCACG", True, 3)),
+        # a draw rejected by the connectivity check, so where the retry draws
+        # from (the same stream, further on) decides the output
+        (1, ShuffleResult("ATGCGTACAAGCGTTGCACACGTTTACGG", True, 2)),
     ],
 )
 def test_the_shuffle_is_pinned_per_seed(seed, expected):
@@ -477,8 +477,8 @@ def test_the_silent_fallback_case_is_not_rare_on_real_spans():
     """
     outcomes = {s: knockout_span(SEQ, 10, 20, seed=s) for s in range(8)}
     unchanged = [s for s, ko in outcomes.items() if not ko.changed]
-    assert unchanged == [7], outcomes
-    assert outcomes[7].attempts == 50
+    assert unchanged == [6], outcomes
+    assert outcomes[6].attempts == 50
     for s in unchanged:
         with pytest.raises(ValueError, match="returned the input unchanged"):
             knockout_span(SEQ, 10, 20, seed=s).require_changed()
@@ -702,10 +702,10 @@ def test_a_control_span_draws_attempts_plus_one_starts_from_the_whole_range():
 
 # _connected_to_last is invisible through dinucleotide_shuffle. When the drawn
 # last edges do not all lead to the last base, the walk that follows strands
-# before it uses every edge, fails its own check, and the attempt reseeds
-# exactly as a False here would have, so the output is the same either way. A
-# helper that always said True left every seed of every pinned shuffle
-# unchanged, and 5 of its mutants survived (3 equivalent: None for False where
+# before it uses every edge, fails its own check, and the attempt fails just as
+# a False here would have made it. When each attempt had its own PRNG the output
+# was the same either way: a helper that always said True left every seed of
+# every pinned shuffle unchanged, and 5 of its mutants survived (3 equivalent: None for False where
 # only truthiness is read) and 4 more hung (#16). It is therefore tested
 # directly: its answer, and how many sweeps it takes.
 
@@ -772,16 +772,16 @@ def test_dinucleotide_counts_are_counted_by_hand():
     ("start", "end", "seed", "expected"),
     [
         # From the first base: start == 0 is inside the sequence.
-        (0, 12, 1, ShuffleResult("ACACGCGTGTTA" + SEQ[12:], True, 4)),
+        (0, 12, 1, ShuffleResult("ACGCACGTTGTA" + SEQ[12:], True, 4)),
         # To the last base: end == len(seq) is inside it (the span is half-open).
         (17, 29, 0, ShuffleResult(SEQ[:17] + "TGCATACGCAGG", True, 1)),
         # The whole sequence is the same draw as shuffling it directly.
-        (0, 29, 1, ShuffleResult("ACACGCGTGTTGTTAACATTAGGCGCACG", True, 3)),
+        (0, 29, 1, ShuffleResult("ATGCGTACAAGCGTTGCACACGTTTACGG", True, 2)),
         # An inner shuffle that came back unchanged is reported unchanged, with
         # the attempts it took, not dressed up as a knockout. ACGTTGCA has one
-        # walk, itself, found on attempt 5. ((0, 12, 3) was pinned here at 3
+        # walk, itself, found on attempt 2. ((0, 12, 3) was pinned here at 3
         # attempts, but that span reshuffles: the walk had rebuilt the input.)
-        (4, 12, 0, ShuffleResult(SEQ, False, 5)),
+        (4, 12, 0, ShuffleResult(SEQ, False, 2)),
     ],
     ids=["from-first-base", "to-last-base", "whole-sequence", "inner-unchanged"],
 )
@@ -1032,10 +1032,10 @@ def test_grouped_delta_ci_refuses_a_non_positive_resample_count(n):
 
 
 # --- A seed random.Random accepts but the retry could not add to. Each failed
-# attempt reseeds from `seed + 7919 * k`; a str, bytes or None seed passed the
+# attempt reseeded from `seed + 7919 * k`; a str, bytes or None seed passed the
 # first attempt and broke the first retry with Python's own TypeError
 # ("can only concatenate str (not "int") to str"). This sequence's last base
-# occurs once, so seeds 3 and 1.5 both need retries (20 and 3 attempts).
+# occurs once, so seeds 3 and 1.5 both need retries (5 and 2 attempts).
 _NEEDS_A_RETRY = "AGACACCCGCAACACCGAGCT"
 
 
@@ -1056,7 +1056,7 @@ def test_a_seed_random_accepts_survives_the_retry(seed):
         with pytest.raises(TypeError, match="unhashable type: 'bytearray'"):
             dinucleotide_shuffle(_NEEDS_A_RETRY, seed)
         return
-    # Regression: TypeError from `seed + 7919 * (attempt + 1)`.
+    # Regression: TypeError from `seed + 7919 * (attempt + 1)`, the old reseed.
     out = dinucleotide_shuffle(_NEEDS_A_RETRY, seed)
     assert dinucleotide_counts(out.sequence) == dinucleotide_counts(_NEEDS_A_RETRY)
     assert out.changed == (out.sequence != _NEEDS_A_RETRY)
@@ -1068,13 +1068,12 @@ def test_a_seed_random_accepts_survives_the_retry(seed):
     assert ko.sequence[:2] == ko.sequence[-2:] == "TT"
     if seed is not None:
         assert ko.sequence[2:-2] == out.sequence
-    # Positive control: a number seed retries exactly as the source did,
-    # pinned before the fix.
+    # Positive control: a number seed retries too, pinned.
     assert dinucleotide_shuffle(_NEEDS_A_RETRY, 3) == ShuffleResult(
-        "ACAGAGCCACCACCGCGAACT", True, 20
+        "ACGAGCAAGACCCGCACACCT", True, 5
     )
     assert dinucleotide_shuffle(_NEEDS_A_RETRY, 1.5) == ShuffleResult(
-        "AACAGCACACCCGAGACCGCT", True, 3
+        "ACCGCAGACAAGACGCCCACT", True, 2
     )
     # A str seed that never needs a retry shuffles as it always did.
     assert dinucleotide_shuffle("ACGTTGCA" * 5, "x") == ShuffleResult(
@@ -1103,7 +1102,7 @@ def test_a_nan_seed_is_refused_by_name(make):
     # Positive controls: a finite float and an infinity (hashed by value)
     # shuffle reproducibly, an infinity in a fresh object too.
     assert dinucleotide_shuffle(_NEEDS_A_RETRY, 1.5) == ShuffleResult(
-        "AACAGCACACCCGAGACCGCT", True, 3
+        "ACCGCAGACAAGACGCCCACT", True, 2
     )
     inf = dinucleotide_shuffle(_NEEDS_A_RETRY, float("inf"))
     assert dinucleotide_shuffle(_NEEDS_A_RETRY, float("1e999")) == inf
@@ -1271,16 +1270,19 @@ def test_a_check_that_wrongly_says_connected_is_caught_by_the_walk(monkeypatch):
     # _connected_to_last is the shuffle's first line of defence; the walk's
     # stranding check and the count re-check are its second. With the first
     # always saying yes, each draw it should have refused strands the walk,
-    # which reseeds exactly as the refusal does, so every result is the same.
-    honest = {
-        (seq, seed): dinucleotide_shuffle(seq, seed)
-        for seq in (SEQ, "ACG" * 40 + "T", _NEEDS_A_RETRY)
-        for seed in range(6)
-    }
-    assert {r.attempts for r in honest.values()} != {1}  # refusals happened
+    # which fails the attempt just as the refusal does. (The stranded walk has
+    # drawn its exits' order too, so the next attempt, and the output, differ.)
+    # What may never come out is a walk that lost bases or a wrong `changed`.
+    cases = [(seq, s) for seq in (SEQ, "ACG" * 40 + "T", _NEEDS_A_RETRY) for s in range(6)]
+    honest = [dinucleotide_shuffle(seq, seed) for seq, seed in cases]
+    assert {r.attempts for r in honest} != {1}  # refusals happened
     monkeypatch.setattr(sequence, "_connected_to_last", lambda *_: True)
-    for (seq, seed), expected in honest.items():
-        assert dinucleotide_shuffle(seq, seed) == expected
+    fooled = [dinucleotide_shuffle(seq, seed) for seq, seed in cases]
+    assert {r.attempts for r in fooled} != {1}  # and the walk still failed attempts
+    for (seq, _), r in zip(cases, fooled):
+        assert dinucleotide_counts(r.sequence) == dinucleotide_counts(seq)
+        assert len(r.sequence) == len(seq)
+        assert r.changed == (r.sequence != seq)
 
 
 def test_a_vertex_with_no_out_edges_refuses_every_attempt(monkeypatch):

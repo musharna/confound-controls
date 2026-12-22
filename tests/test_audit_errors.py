@@ -1049,7 +1049,7 @@ def test_require_changed_reports_the_attempt_count():
         unchanged.require_changed,
     )
     ok = cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0)
-    assert ok.require_changed() is ok and ok == cc.ShuffleResult("ACGCTGCAAGTT", True, 2)
+    assert ok.require_changed() is ok and ok == cc.ShuffleResult("AAGCGCACTTGT", True, 9)
 
 
 @pytest.mark.parametrize(
@@ -1063,7 +1063,7 @@ def test_dinucleotide_shuffle_refuses_a_non_str_sequence_by_type(seq, shown):
         seq,
         0,
     )
-    assert cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0).sequence == "ACGCTGCAAGTT"
+    assert cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0).sequence == "AAGCGCACTTGT"
 
 
 def test_dinucleotide_shuffle_refuses_a_float_attempt_count():
@@ -1101,7 +1101,7 @@ def test_dinucleotide_shuffle_refuses_a_float_attempt_count():
 def test_knockout_span_refuses_a_bad_span_by_bound_name(start, end, exc_type, message):
     seq = "AAAACGTTGCAAGCTAAAA"
     _refuses(exc_type, message, cc.knockout_span, seq, start, end, 0)
-    assert cc.knockout_span(seq, 4, 15, 0) == cc.ShuffleResult("AAAACGCAAGTGCTTAAAA", True, 9)
+    assert cc.knockout_span(seq, 4, 15, 0) == cc.ShuffleResult("AAAACAAGCGCTTGTAAAA", True, 5)
 
 
 def test_require_disjoint_reports_the_overlapping_start():
@@ -1401,8 +1401,8 @@ def test_bootstrap_entry_points_refuse_more_than_two_classes_naming_y(fn):
 # a budget of none, reported as none (tests/test_sequence.py pins it).
 @pytest.mark.parametrize("attempts", [-1, -3])
 def test_dinucleotide_shuffle_refuses_a_negative_attempt_count(attempts):
-    assert cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0, attempts=2) == cc.ShuffleResult(
-        "ACGCTGCAAGTT", True, 2
+    assert cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0, attempts=9) == cc.ShuffleResult(
+        "AAGCGCACTTGT", True, 9
     )
     assert cc.dinucleotide_shuffle("ACGTTGCAAGCT", 0, attempts=0) == cc.ShuffleResult(
         "ACGTTGCAAGCT", False, 0

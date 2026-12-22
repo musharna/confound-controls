@@ -398,8 +398,9 @@ def test_the_acg_backstop_rate_in_the_shuffle_comment_is_measured():
     src = _flat(inspect.getsource(sequence).replace("#", " "))
     assert '"ACG"*40 + "T" lands here for ~3 seeds in 10' in src
     seq = "ACG" * 40 + "T"
-    backstop = [s for s in range(100) if dinucleotide_shuffle(seq, s).attempts == 50]
-    assert len(backstop) == 30
+    backstop = [s for s in range(1000) if dinucleotide_shuffle(seq, s).attempts == 50]
+    # An attempt reaches the lone T 1 time in 40: (39/40)**49 = 29% get to attempt 50.
+    assert len(backstop) == 289
     assert all(dinucleotide_shuffle(seq, s) == cc.ShuffleResult(seq, False, 50) for s in backstop)
     # Positive control: a seed outside the list found an Eulerian path early.
     assert dinucleotide_shuffle(seq, 0).attempts < 50

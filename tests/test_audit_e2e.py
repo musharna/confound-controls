@@ -414,18 +414,18 @@ def test_a_motif_knockout_is_confirmed_against_a_length_matched_control():
     assert real.tolist() == [1.0] * 24
     # The control spans hold no T, so no control knockout can touch the motif.
     assert ctrl_scores.tolist() == [1.0] * 24
-    # Three knockouts happen to re-form the motif from its own dinucleotides.
+    # Two knockouts happen to re-form the motif from its own dinucleotides.
     # Pinned per seed: same (sequence, seed) -> same shuffle is the contract a
     # published ablation rests on.
-    assert [i for i, d in enumerate(real - ko_scores) if d == 0.0] == [5, 9, 16]
+    assert [i for i, d in enumerate(real - ko_scores) if d == 0.0] == [5, 9]
     assert [k.attempts for k in kos] == [
-        4, 2, 6, 1, 3, 13, 4, 1, 3, 1, 13, 1, 14, 29, 11, 2, 7, 17, 2, 1, 1, 2, 8, 2
+        4, 2, 5, 1, 7, 2, 3, 1, 7, 1, 7, 1, 14, 20, 9, 5, 15, 11, 6, 1, 1, 2, 7, 2
     ]  # fmt: skip
-    assert kos[0].sequence[12:24] == "GAGATACTAATG" != seqs[0][12:24]
+    assert kos[0].sequence[12:24] == "GAACTATATGAG" != seqs[0][12:24]
 
     pooled = grouped_delta_ci(real, ko_scores, families, n=BOOT)
     control = grouped_delta_ci(real, ctrl_scores, families, n=BOOT)
-    assert pooled.mean == 21 / 24 and pooled.n_groups == 8
+    assert pooled.mean == 22 / 24 and pooled.n_groups == 8
     assert pooled.lo > 0
     assert control == GroupedDelta(0.0, 0.0, 0.0, 8)
     assert confirm_knockout(pooled, control) == CONFIRMED

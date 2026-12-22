@@ -42,7 +42,7 @@ from confound_controls.sequence import ControlSpan
 # not the sequence.
 SEQ = "ACGTACGTTGCAACGTTTGCAGGCATACG"
 # Its last base occurs once, so most attempts fail the connectivity check and
-# the reseed decides the output (tests/test_sequence.py: seed 3 takes 20).
+# the retry decides the output (seed 8 takes 17).
 NEEDS_A_RETRY = "AGACACCCGCAACACCGAGCT"
 
 _EVERY_PRNG_FLAVOUR = pytest.mark.parametrize(
@@ -56,25 +56,25 @@ _EVERY_PRNG_FLAVOUR = pytest.mark.parametrize(
 
 
 def test_an_exhausted_budget_resumed_with_a_larger_one_gives_the_one_shot_result():
-    # Attempt k always reseeds from base + 7919 * k, whatever earlier attempts
-    # drew, so a budget that runs out one attempt short is a prefix of the
-    # run that succeeds. Seed 3 succeeds on its 20th attempt.
-    one_shot = dinucleotide_shuffle(NEEDS_A_RETRY, 3)
-    assert one_shot == ShuffleResult("ACAGAGCCACCACCGCGAACT", True, 20)
+    # Every attempt draws from the call's one stream, in order, so a budget
+    # that runs out one attempt short is a prefix of the run that succeeds.
+    # Seed 8 succeeds on its 17th attempt.
+    one_shot = dinucleotide_shuffle(NEEDS_A_RETRY, 8)
+    assert one_shot == ShuffleResult("AACCAGCACCGACCGCAGACT", True, 17)
     # One attempt short: the input comes back, flagged, with the count spent.
-    assert dinucleotide_shuffle(NEEDS_A_RETRY, 3, attempts=19) == ShuffleResult(
-        NEEDS_A_RETRY, False, 19
+    assert dinucleotide_shuffle(NEEDS_A_RETRY, 8, attempts=16) == ShuffleResult(
+        NEEDS_A_RETRY, False, 16
     )
     # No attempts: nothing tried, nothing claimed.
-    assert dinucleotide_shuffle(NEEDS_A_RETRY, 3, attempts=0) == ShuffleResult(
+    assert dinucleotide_shuffle(NEEDS_A_RETRY, 8, attempts=0) == ShuffleResult(
         NEEDS_A_RETRY, False, 0
     )
     # Resuming with exactly the attempts needed, or with the default budget
     # after an exhausted call, gives the one-shot result, not a new draw.
-    assert dinucleotide_shuffle(NEEDS_A_RETRY, 3, attempts=20) == one_shot
-    assert dinucleotide_shuffle(NEEDS_A_RETRY, 3, attempts=50) == one_shot
+    assert dinucleotide_shuffle(NEEDS_A_RETRY, 8, attempts=17) == one_shot
+    assert dinucleotide_shuffle(NEEDS_A_RETRY, 8, attempts=50) == one_shot
     # The same call twice is the same answer.
-    assert dinucleotide_shuffle(NEEDS_A_RETRY, 3) == one_shot
+    assert dinucleotide_shuffle(NEEDS_A_RETRY, 8) == one_shot
 
 
 @pytest.mark.parametrize(
@@ -109,45 +109,40 @@ def test_a_negative_retry_budget_is_refused(call):
 
 
 def test_an_identity_shuffle_does_not_end_the_retry_loop():
-    # sequence.py:187-188 return as soon as a walk passes the count check,
-    # even when the walk is the input itself. On SEQ[8:20] seed 2 returns
-    # ShuffleResult("TGCAACGTTTGC", False, 3): 47 of 50 attempts unspent, and
-    # require_changed() then says the sequence "often cannot be reshuffled at
-    # all". tests/test_sequence.py pins seeds 2 and 3 of knockout_span(SEQ, 8,
-    # 20) as unchanged and calls it "the identity fallback", but neither is the
-    # fallback: they stopped after 3 and 4 attempts. 22 of the first 200 seeds
-    # do this on this 12-mer.
+    # The shuffle used to return as soon as a walk passed the count check, even
+    # when the walk was the input itself, with the other attempts unspent; and
+    # require_changed() then said the sequence "often cannot be reshuffled at
+    # all". On SEQ[8:20] seed 11 rebuilds the input on its first attempt.
     inner = SEQ[8:20]
     assert inner == "TGCAACGTTTGC"
     # Positive control: the same span IS reshufflable, at seed 0.
-    assert dinucleotide_shuffle(inner, 0) == ShuffleResult("TTGCGTTGCAAC", True, 2)
+    assert dinucleotide_shuffle(inner, 0) == ShuffleResult("TTTGTGCGCAAC", True, 6)
+    assert dinucleotide_shuffle(inner, 11, attempts=1) == ShuffleResult(inner, False, 1)
 
-    out = dinucleotide_shuffle(inner, 2)
+    out = dinucleotide_shuffle(inner, 11)
     assert dinucleotide_counts(out.sequence) == dinucleotide_counts(inner)
     assert out.changed, out
     # Through knockout_span, which is where the inert knockout lands.
-    ko = knockout_span(SEQ, 8, 20, 2)
+    ko = knockout_span(SEQ, 8, 20, 11)
     assert ko.sequence[:8] == SEQ[:8] and ko.sequence[20:] == SEQ[20:]
     assert ko.changed, ko
 
 
-# --- dinucleotide_shuffle: where each retry reseeds from ----------------------
+# --- dinucleotide_shuffle: where each retry draws from ------------------------
 
 
 @pytest.mark.parametrize("seed", [1e30, float("inf")], ids=repr)
 def test_every_retry_of_a_float_seed_draws_a_fresh_stream(seed):
-    # sequence.py:144-145 keep a float seed as a float, and :165/:189 reseed
-    # from random.Random(base + 7919 * (attempt + 1)). Once 7919 * k is under
-    # half a float's spacing the sum rounds back to base: retry 1 from 2**66,
-    # all 49 retries from 2**72 (1e30 is about 2**100); inf + anything is inf.
-    # random.Random then gets the same seed every time, the retries replay the
-    # first attempt's draws and fail the same way, and the result reports 50
-    # attempts. random.Random takes both seeds.
+    # A retry used to reseed from seed + 7919 * k in float arithmetic. Once
+    # 7919 * k is under half a float's spacing the sum rounds back to the seed
+    # (every retry from 2**72; 1e30 is about 2**100), and inf + anything is inf,
+    # so the retries replayed the first attempt's draws, failed the same way,
+    # and the result reported 50 attempts. random.Random takes both seeds.
     #
-    # Positive control: the same magnitude as an int retries with exact
-    # arithmetic, and SEQ never exhausts on an integer seed (0 of 5000).
+    # Positive control: the same magnitude as an int retries, and SEQ never
+    # exhausts on an integer seed (0 of 5000).
     assert dinucleotide_shuffle(SEQ, 10**30) == ShuffleResult(
-        "ACACGGCATTTTGTAAGTGCGTACACGCG", True, 9
+        "ACGCATGTTTACGGTTAGTGCAACGCACG", True, 5
     )
     random.Random(seed)  # the PRNG takes it, so the shuffle must handle it
     try:
@@ -156,24 +151,18 @@ def test_every_retry_of_a_float_seed_draws_a_fresh_stream(seed):
         # Refusing such a seed by name is a fix as well: the bug is the
         # silent replay, not the seed.
         return
-    # Today: ShuffleResult(SEQ, False, 50).
+    # Was: ShuffleResult(SEQ, False, 50).
     assert dinucleotide_counts(out.sequence) == dinucleotide_counts(SEQ)
     assert out.changed, out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="seeds s and s + 7919 replay each other's retry streams (attempt k+1 of s is "
-    "attempt k of s + 7919), so ~2/3 of such seed pairs give the same shuffle of SEQ",
-)
 def test_seeds_7919_apart_do_not_give_the_same_shuffle():
-    # Attempt 0 of seed s is random.Random(s); attempt k > 0 is
-    # random.Random(s + 7919 * k) (sequence.py:165, :189). So attempt 1 of s
-    # IS attempt 0 of s + 7919, attempt 2 of s IS attempt 1 of s + 7919, and
-    # whenever s fails its first attempt the two calls run in lockstep and
-    # return the same "independent" shuffle. Seeds 1, 7920 and 15839 all give
-    # ACACGCGTGTTGTTAACATTAGGCGCACG. A null built from range(n) seeds with n >
-    # 7919 duplicates about two thirds of its draws past index 7919.
+    # Attempt k of seed s used to be random.Random(s + 7919 * k). So attempt 1
+    # of s WAS attempt 0 of s + 7919, and whenever s failed its first attempt
+    # the two calls ran in lockstep and returned the same "independent" shuffle:
+    # 71 of these 100 seeds. A null built from range(n) seeds with n > 7919
+    # repeated about two thirds of its draws past index 7919. Every attempt now
+    # draws from the call's own stream.
     seeds = range(100)
 
     def collisions(offset):
@@ -185,9 +174,9 @@ def test_seeds_7919_apart_do_not_give_the_same_shuffle():
         ]
 
     # Positive control: one seed further apart, two shuffles never coincide,
-    # so a coincidence below is the reseed rule, not chance.
+    # so a coincidence below would be the retry rule, not chance.
     assert collisions(7920) == []
-    assert collisions(7919) == []  # today: 71 of these 100 seeds
+    assert collisions(7919) == []
 
 
 # --- sample_control_span: a failed call and the caller's PRNG ---------------

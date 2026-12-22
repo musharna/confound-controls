@@ -4,6 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ## [Unreleased]
 
+### Changed
+
+- **`dinucleotide_shuffle` (and so `knockout_span`) gives a different shuffle
+  for a seed whose first attempt failed.** A retry reseeded from
+  `seed + 7919 * k`, which is where the call for that seed starts, so seeds s
+  and s + 7919 returned the same shuffle 78% of the time on the benchmark's
+  14-mer (1.4% is chance), and consecutive seeds did not draw uniformly
+  (p = 0.002). A null built from `range(n)` seeds with n > 7919 repeated most of
+  its later draws. A failed attempt now goes on drawing from the call's own
+  stream: 1.6%, and p = 0.80. A shuffle that succeeded on its first attempt is
+  unchanged; the others, roughly half to three quarters of seeds depending on
+  the sequence, are new draws. Pin 0.4.0 to reproduce an ablation made with it.
+
 ### Fixed
 
 - `run_battery` and `evaluate_confound` had no `max_ci_width`, so the
@@ -242,8 +255,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   `require_changed()` blamed the sequence (seeds 2 and 3 of the README's
   `[8:20]` knockout, which the README counted as inert). A walk that rebuilds
   the input now ends the loop only when it is the one walk the counts allow
-  (`"ACA"`, a homopolymer, `"ACG"*40 + "T"`), which those still return on
-  the same attempt as before; otherwise the next attempt is drawn. The
+  (`"ACA"`, a homopolymer, `"ACG"*40 + "T"`); otherwise the next attempt is
+  drawn. The
   README's inert-knockout figure is re-measured on `[10:20]`, and
   BENCHMARK.md notes the re-measured shuffle rows: draws are uniform over the
   valid sequences other than the input, which `bench/run.py` now scores.
@@ -251,13 +264,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
   arithmetic for a float seed, which rounds back to the seed from about
   2**66 (and an infinity absorbs it), so every retry replayed the first
   attempt and a reshufflable sequence came back unchanged after 50 attempts.
-  A finite float seed's retries are now computed exactly, and an infinite one
-  is made a number once by `random.Random`, as a str seed is. Every int, str
-  and bytes seed shuffles exactly as before, and so does every float seed
-  whose sum was exact: a whole number below 2**53, or a fraction such as 0.25.
-  A seed whose fraction the float sum rounded (0.1, 0.3) is retried from the
-  exact sum, so a shuffle that needed a retry differs for it (146 of the 200
-  seeds k/10 on a 21-mer that needs one).
+  Nothing is added to a seed any more (see Changed), so a retry works for every
+  seed `random.Random` takes.
 - On Python 3.10 `dinucleotide_shuffle` handed any hashable seed to
   `random.Random`, which seeds it by `hash()` with a `DeprecationWarning`: a
   tuple seed followed `PYTHONHASHSEED` from one process to the next, and

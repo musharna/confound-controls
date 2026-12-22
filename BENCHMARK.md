@@ -118,7 +118,7 @@ and the same post-match SMDs.
   plasmid) and handles any k, where confound-controls handles only
   dinucleotides.
 - ushuffle's draws are independent across consecutive seeds;
-  confound-controls' are not (next section).
+  confound-controls' were not in this run (next section; since fixed).
 
 **A defect this benchmark found in confound-controls.** With far-apart
 seeds, `dinucleotide_shuffle` draws uniformly (chi-square p = 0.98). With
@@ -127,8 +127,8 @@ seeds 0, 1, 2, ..., the usual way to loop over replicates, it does not
 gave p = 7e-18). The cause: when an attempt is rejected, it reseeds with
 `seed + 7919 * k`, which is exactly the starting seed of another call. Seeds
 s and s+7919 return the same sequence 78% of the time, against 1.4% for
-independent draws. ushuffle shows 1.4% at both offsets. This is reported in
-the pull request, not fixed here.
+independent draws. ushuffle shows 1.4% at both offsets. It was reported
+in the pull request and has since been fixed (below).
 
 **Both shufflers** keep exact counts and end bases in all 1,600 runs. On
 inputs that cannot always be reshuffled, confound-controls says so and
@@ -138,13 +138,14 @@ confound-controls flagged 22 unchanged results in 200 seeds; ushuffle
 returned 15 unchanged ones with no flag.
 
 **Since this run** (CHANGELOG, Unreleased), `dinucleotide_shuffle` redraws a
-walk that rebuilds the input while another walk exists; those 22 were such
-walks. Re-measured with `bench/run.py`'s shuffle task on this checkout: the
-12-mer span changes for 200 of 200 seeds, every other row is unchanged, and
+walk that rebuilds the input while another walk exists (those 22 were such
+walks), and a retry goes on with its own stream instead of reseeding.
+Re-measured with `bench/run.py`'s shuffle task on this checkout: the 12-mer
+span changes for 200 of 200 seeds, every other row's counts are unchanged, and
 on ACGTTGCAACGTTA it never returns the input, so it is now scored over the 71
-other valid sequences: far-apart seeds p = 0.982, consecutive seeds
-p = 0.002, and seeds s and s+7919 agree 78% of the time, as before. The
-tables below are from the earlier run.
+other valid sequences: far-apart seeds p = 0.51, consecutive seeds p = 0.80,
+and seeds s and s+7919 agree 1.6% of the time. The tables below are from the
+earlier run.
 
 **Propensity models differ by design.** causalml fits a cross-validated
 elastic net with calibration and clipping; psmpy fits L2 liblinear models on

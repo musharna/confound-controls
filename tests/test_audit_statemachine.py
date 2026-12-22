@@ -437,12 +437,10 @@ def test_an_attempt_that_reproduces_the_input_is_retried_not_final():
     # "AACA" has two Eulerian paths with its dinucleotide counts (AA, AC, CA):
     # itself and "ACAA". Positive control: seed 1 finds the other one.
     assert dinucleotide_shuffle("AACA", 1) == ShuffleResult("ACAA", True, 1)
-    # Seed 0's first walk happens to be the input. The function returns it at
-    # once as ShuffleResult("AACA", False, 1), and require_changed() then says
+    # Seed 0's first walk happens to be the input. The function used to return it
+    # at once as ShuffleResult("AACA", False, 1), and require_changed() then said
     # the sequence "often cannot be reshuffled at all" with 49 attempts unspent.
-    # Its second attempt would reseed to Random(0 + 7919), whose first walk is
-    # the shuffle:
-    assert dinucleotide_shuffle("AACA", 7919) == ShuffleResult("ACAA", True, 1)
+    assert dinucleotide_shuffle("AACA", 0, attempts=1) == ShuffleResult("AACA", False, 1)
     r = dinucleotide_shuffle("AACA", 0)
     assert r.changed, r
     assert r.sequence == "ACAA" and 1 < r.attempts <= 50

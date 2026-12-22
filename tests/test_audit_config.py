@@ -667,13 +667,13 @@ def test_min_groups_default_is_five_and_the_refusal_names_the_override():
 
 def test_dinucleotide_shuffle_attempts_default_is_fifty():
     # "ACG"*40 + "T": the T occurs once, so seed 1 fails every connectivity
-    # check and falls back; seed 0 succeeds on its third attempt.
+    # check and falls back; seed 0 succeeds on its sixth attempt.
     seq = "ACG" * 40 + "T"
     fallback = dinucleotide_shuffle(seq, 1)
     assert (fallback.sequence, fallback.changed, fallback.attempts) == (seq, False, 50)
     assert dinucleotide_shuffle(seq, 1, attempts=50) == fallback
     assert dinucleotide_shuffle(seq, 1, attempts=7).attempts == 7
-    assert dinucleotide_shuffle(seq, 0).attempts == 3
+    assert dinucleotide_shuffle(seq, 0).attempts == 6
 
 
 def test_a_negative_attempts_is_refused():

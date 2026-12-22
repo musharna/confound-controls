@@ -468,7 +468,7 @@ def test_an_interval_row_read_back_from_sqlite_with_a_nan(cls):
 def test_a_unicode_sequence_shuffle_survives_utf8_and_json_and_its_seed_round_trips():
     seq = "ÅÇGT🧬ÅÇGT🧬ACGTTGCA"
     first = cc.dinucleotide_shuffle(seq, seed=3)
-    assert first == cc.ShuffleResult("ÅÇGTGT🧬ÅÇGTT🧬ACGCA", True, 8)
+    assert first == cc.ShuffleResult("ÅÇGCGTTGT🧬ÅÇGT🧬ACA", True, 2)
     assert cc.dinucleotide_counts(first.sequence) == cc.dinucleotide_counts(seq)
 
     for ensure_ascii in (True, False):

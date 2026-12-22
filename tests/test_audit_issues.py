@@ -87,7 +87,7 @@ def test_issue_39_crash_1_knockout_span_float_bounds_are_refused_by_name():
     start = np.searchsorted([0, 1, 2, 3], 2)
     assert isinstance(start, np.integer)
     assert start == 2
-    expected = ShuffleResult("ACGCAACGGTTGTAGCTA", True, 3)
+    expected = ShuffleResult("ACGCGGTTGCAGTAACTA", True, 2)
     assert knockout_span(SHUFFLEABLE, 2, 16, 0) == expected
     assert knockout_span(SHUFFLEABLE, start, np.int64(16), 0) == expected
 
@@ -249,7 +249,7 @@ def test_dinucleotide_shuffle_refuses_a_negative_attempt_count():
     # after -1 attempts".
     # Positive control: a positive count shuffles, pinned exactly.
     assert dinucleotide_shuffle(SHUFFLEABLE, 0, attempts=50) == ShuffleResult(
-        "AGGTACGCGTTGCAACTA", True, 2
+        "ACGGCGCACTAGTGTTAA", True, 3
     )
     with pytest.raises(ValueError, match=r"\battempts\b"):
         dinucleotide_shuffle(SHUFFLEABLE, 0, attempts=-1)

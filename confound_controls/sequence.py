@@ -36,14 +36,12 @@ unchanged, including the determinism fix its author found the hard way -- see
 
 from __future__ import annotations
 
-import math
 import numbers
 import operator
 import random
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
-from fractions import Fraction
 
 import numpy as np
 
@@ -179,22 +177,6 @@ def _by_value(seed):
     )
 
 
-def _retry_prng(base, attempt: int) -> random.Random:
-    """The PRNG of retry `attempt` (1, 2, ...): `base + 7919 * attempt`, exactly.
-
-    A float seed is held as the exact Fraction of its value: in float
-    arithmetic the sum rounded back to the seed once 7919 * attempt fell under
-    half its spacing (from about 2**66), so every retry replayed the first
-    attempt. random.Random seeds a float by its hash cast to an unsigned 64-bit
-    int, and a Fraction hashes as the float of equal value does, so wherever
-    the float sum was exact this is the PRNG it built.
-    """
-    seed = base + 7919 * attempt
-    if isinstance(seed, Fraction):
-        seed = hash(seed) % 2**64
-    return random.Random(seed)
-
-
 def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResult:
     """Altschul-Erikson shuffle preserving exact dinucleotide counts.
 
@@ -219,8 +201,7 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
         raise ValueError(f"attempts must be 0 or more, got {attempts}")
     # random.Random seeds a number from its hash, and since Python 3.10 a NaN
     # hashes by object identity, so float("nan") gave a different shuffle from
-    # one call to the next, and every retry (reseeded from NaN + 7919 * k, a
-    # fresh NaN) another again. A NaN names no stream; refuse it by name.
+    # one call to the next. A NaN names no stream; refuse it by name.
     if isinstance(seed, numbers.Number) and _is_nan(seed):
         raise ValueError(
             f"seed is {seed!r}; a NaN seed hashes by object identity, so it "
@@ -229,22 +210,12 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
     if len(seq) < 3:
         return ShuffleResult(seq, False, 0)
 
-    seed = _by_value(seed)
-    rng = random.Random(seed)
-    # Each failed attempt reseeds from `base + 7919 * k`, the source's rule. It
-    # added to the seed itself, so a str, bytes, bytearray or None seed, which
-    # random.Random takes, passed the first attempt and broke the first retry
-    # with Python's own TypeError. Such a seed is made a number once, here, by
-    # random.Random itself, and so is an infinite one, which absorbed the
-    # 7919 * k and replayed attempt 1 on every retry. An int is added to as it
-    # is and a finite float exactly (_retry_prng), so both shuffle exactly as
-    # before wherever the sum was exact.
-    if isinstance(seed, int):
-        base = seed
-    elif isinstance(seed, float) and math.isfinite(seed):
-        base = Fraction(seed)
-    else:
-        base = random.Random(seed).getrandbits(64)
+    # One stream for the whole call: a failed attempt goes on drawing from it.
+    # The source reseeded each retry from `seed + 7919 * k`, which is where the
+    # call for that seed starts, so seeds 7919 apart gave the same shuffle about
+    # two times in three. Going on also adds nothing to the seed, so a retry
+    # takes whatever random.Random takes: a str, a huge float, infinity.
+    rng = random.Random(_by_value(seed))
     last = seq[-1]
     graph = defaultdict(list)
     for i in range(len(seq) - 1):
@@ -262,7 +233,6 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
                 break
             last_edges[v] = rng.choice(graph[v])
         if not ok or not _connected_to_last(last, last_edges, verts):
-            rng = _retry_prng(base, attempt + 1)
             continue
 
         edges = {v: list(succ) for v, succ in graph.items()}
@@ -299,7 +269,6 @@ def dinucleotide_shuffle(seq: str, seed: int, attempts: int = 50) -> ShuffleResu
             and (out != seq or _is_the_only_walk(graph, last, last_edges, verts))
         ):
             return ShuffleResult(out, out != seq, attempt + 1)
-        rng = _retry_prng(base, attempt + 1)
 
     # The source returned `seq` here silently. It is still the only
     # count-preserving answer available -- but it is reported, not disguised.

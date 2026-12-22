@@ -459,12 +459,6 @@ def test_a_malformed_span_is_refused_before_the_callers_prng_is_drawn_from():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=Reproduced,
-    reason="dinucleotide_shuffle reseeds a retry with seed + 7919*k, the first seed of "
-    "another call, so seeds s and s+7919 return the same shuffle (BENCHMARK.md:123)",
-)
 def test_a_retried_shuffle_does_not_replay_another_seeds_shuffle():
     counts = cc.dinucleotide_counts(SEQ)
     results = {s: cc.dinucleotide_shuffle(SEQ, s) for s in range(200)}
@@ -472,7 +466,7 @@ def test_a_retried_shuffle_does_not_replay_another_seeds_shuffle():
 
     # Positive controls: retries really happen on this input, every shuffle
     # keeps the dinucleotide counts, and seeds whose FIRST attempt succeeded
-    # (no reseed involved) do not collide with seed + 7919.
+    # do not collide with seed + 7919, where the old rule reseeded a retry.
     assert len(retried) >= 20
     for r in results.values():
         assert cc.dinucleotide_counts(r.sequence) == counts

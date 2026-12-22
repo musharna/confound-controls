@@ -280,7 +280,7 @@ def test_a_balance_report_can_always_be_read_or_is_refused(groups, denominator):
 # --- sequence -----------------------------------------------------------------
 
 # A last base that occurs once makes most attempts fail the connectivity check
-# (sequence.py says why), so these reach the retry's reseed.
+# (sequence.py says why), so these reach the retry.
 _SEQUENCES = st.one_of(
     st.text(alphabet="ACGT", max_size=40),
     st.text(alphabet="ACG", min_size=2, max_size=30).map(lambda s: s + "T"),
