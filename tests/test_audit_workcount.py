@@ -300,12 +300,13 @@ def test_separation_and_collinearity_end_the_newton_loop_early(solves):
     # Positive control: overlapping classes converge, in four steps.
     propensity_logit([[0.0], [1.0]], [[0.5], [2.0], [-1.0]])
     assert len(solves) == 4
-    # Perfect separation: the logit runs past +-30 on the 12th step, which ends
-    # the loop -- 12 solves, not the 100 of the cap.
+    # Perfect separation: each step moves the logits out by about 1, and once
+    # every one is past +-30 nothing holds the fit and the loop ends, well short
+    # of the 100 of the cap. (A bound: the last steps' rounding is LAPACK's.)
     solves.clear()
     with pytest.raises(ValueError, match=r"^the propensity model did not converge"):
         propensity_logit([[2.0], [3.0]], [[0.0], [1.0]])
-    assert len(solves) == 12
+    assert 12 < len(solves) <= 40
     # A duplicated column makes the Hessian singular: the first solve raises
     # LinAlgError and nothing is retried.
     solves.clear()

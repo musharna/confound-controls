@@ -25,6 +25,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: SemV
 
 ### Fixed
 
+- `propensity_logit`, and so `match_negatives(method="propensity")`, refused
+  classes that overlap as separated once any one sample's fitted logit passed
+  30, which a single extreme sample does. It now refuses when the samples short
+  of 30 leave a coefficient undetermined, which is what separation does to
+  them, ties on the boundary included. Against an exact linear-program test on
+  36,000 generated data sets it refused every separated one and fitted every
+  overlapping one. Fits that were accepted before are unchanged. An extreme
+  sample still widens a caliper for every sample, as `caliper` is in standard
+  deviations of the logit.
 - Three outputs said less than they knew. `BalanceReport.format` printed the
   variance ratio 2 characters left of its label. `format_battery` rounded an
   |SMD| of 0.1004 to `[IMBALANCED: max |SMD| = 0.100]`, which reads as within

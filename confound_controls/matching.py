@@ -116,7 +116,8 @@ class MatchResult:
 
 METHODS = ("nearest", "propensity")
 _NEWTON_MAX_ITER = 100
-# |logit| this large is a fitted probability within 1e-13 of 0 or 1: separation.
+# |logit| this large is a fitted probability within 1e-13 of 0 or 1: the sample
+# has no say left in where the coefficients settle.
 _LOGIT_LIMIT = 30.0
 
 
@@ -286,6 +287,22 @@ def _identical_rows(x: np.ndarray) -> tuple[np.ndarray, list, list, list]:
     return first[numbering], by_value.tolist(), starts[numbering].tolist(), ends[numbering].tolist()
 
 
+def _separating(design: np.ndarray, eta: np.ndarray) -> bool:
+    """The samples whose logits are not yet extreme no longer pin every coefficient.
+
+    One extreme sample in classes that overlap is not separation: the others
+    still hold the fit in place. When a direction separates the classes, every
+    sample off the boundary runs away along it, and what is left short of the
+    limit (nothing, or the ties on the boundary) says nothing about it. Newton
+    can even stop there, on a gradient that has underflowed to 0.
+    """
+    held = design[np.abs(eta) <= _LOGIT_LIMIT]
+    if len(held) == len(design):
+        return False
+    # Fewer samples than coefficients first: matrix_rank raises on no rows.
+    return len(held) < design.shape[1] or np.linalg.matrix_rank(held) < design.shape[1]
+
+
 def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     """Logit of P(positive | confounds) for each positive and each negative.
 
@@ -323,14 +340,15 @@ def propensity_logit(pos_vecs, neg_vecs) -> tuple[np.ndarray, np.ndarray]:
     beta = np.zeros(design.shape[1])
     for _ in range(_NEWTON_MAX_ITER):
         eta = design @ beta
-        p = 1.0 / (1.0 + np.exp(-eta))
+        with np.errstate(over="ignore"):  # exp(-eta) = inf is p = 0, as it should be
+            p = 1.0 / (1.0 + np.exp(-eta))
         w = p * (1.0 - p)
         hessian = design.T @ (design * w[:, None])
         try:
             step = np.linalg.solve(hessian, design.T @ (y - p))
         except np.linalg.LinAlgError:
             step = None
-        if step is None or not np.isfinite(step).all() or np.abs(eta).max() > _LOGIT_LIMIT:
+        if step is None or not np.isfinite(step).all() or _separating(design, eta):
             break
         beta = beta + step
         if np.abs(step).max() < 1e-10:

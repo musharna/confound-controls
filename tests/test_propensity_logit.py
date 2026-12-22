@@ -15,6 +15,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import linprog
 
 from confound_controls import matching, propensity_logit
 
@@ -153,9 +154,12 @@ NO_SCORE = {
     # The confound twice: the Hessian is singular and np.linalg.solve raises
     # LinAlgError (exactly: x is 0/1, so every sum in it is exact).
     "collinear": (np.hstack([BIN_POS, BIN_POS]), np.hstack([BIN_NEG, BIN_NEG])),
-    # One positive far beyond every negative: the maximum exists, but its
-    # fitted logit is past _LOGIT_LIMIT, which is refused as separation.
-    "past-the-limit": (np.vstack([BIN_POS, [[64.0]]]), BIN_NEG),
+    # Separated except for a tie at 1: no maximum either, but the gradient
+    # underflows to 0 and Newton converges, on a largest logit of 71.
+    "separated-but-for-ties": (
+        np.array([[1.0], [1.0], [2.0], [2.0], [2.0]]),
+        np.array([[1.0], [1.0], [0.0], [0.0], [0.0], [0.0]]),
+    ),
 }
 
 
@@ -167,8 +171,59 @@ def test_no_propensity_score_is_refused_with_the_whole_message(case):
         propensity_logit(pos, neg)
 
 
-def test_a_logit_exactly_at_the_limit_is_accepted_and_one_ulp_past_it_is_refused(monkeypatch):
-    # No fit lands on a logit of exactly 30.0, so move the limit to where one
+def test_one_positive_far_beyond_every_negative_is_fitted():
+    # The classes overlap at 0 and 1, so the maximum exists, and one logit past
+    # _LOGIT_LIMIT is no reason to refuse it. This was pinned as a refusal.
+    pos, neg = np.vstack([BIN_POS, [[64.0]]]), BIN_NEG
+    pos_logit, neg_logit = propensity_logit(pos, neg)
+    assert pos_logit.max() == pos_logit[-1] > matching._LOGIT_LIMIT
+    # It is the maximum: the score equations hold, on logits linear in x.
+    x, logit = np.vstack([pos, neg])[:, 0], np.r_[pos_logit, neg_logit]
+    residual = np.r_[np.ones(len(pos)), np.zeros(len(neg))] - 1 / (1 + np.exp(-logit))
+    assert residual.sum() == pytest.approx(0, abs=1e-9)
+    assert (residual * x).sum() == pytest.approx(0, abs=1e-9)
+    slope = pos_logit[0] - pos_logit[3]
+    np.testing.assert_allclose(logit, pos_logit[3] + slope * x, rtol=1e-12)
+
+
+def _has_no_maximum(pos, neg):
+    """Exact: some direction puts no sample on the wrong side and one on the right."""
+    x = np.vstack([pos, neg])
+    x = (x - x.mean(0)) / x.std(0)
+    signed = np.c_[np.ones(len(x)), x] * np.r_[np.ones(len(pos)), -np.ones(len(neg))][:, None]
+    best = linprog(-signed.sum(0), A_ub=-signed, b_ub=np.zeros(len(x)), bounds=(-1, 1))
+    assert best.status == 0
+    return -best.fun > 1e-7
+
+
+def test_a_fit_is_refused_exactly_when_no_maximum_exists():
+    # Against a linear program that knows nothing of Newton or of logits. Half
+    # the sets are separated with ties on the boundary, half overlap with one
+    # extreme positive: what a bare limit on the logit cannot tell apart.
+    refused, extreme = [], 0
+    for seed in range(200):
+        rng = np.random.default_rng(seed)
+        size, d = (int(rng.integers(6, 25)), int(rng.integers(6, 40))), int(rng.integers(1, 4))
+        if seed % 2:
+            pos, neg = (rng.integers(0, 4, (n, d)).astype(float) for n in size)
+            pos[:, 0], neg[:, 0] = np.maximum(pos[:, 0], 2), np.minimum(neg[:, 0], 2)
+        else:
+            pos, neg = rng.normal(0.5, 1, (size[0], d)), rng.normal(0, 1, (size[1], d))
+            pos[0, 0] = rng.choice([5.0, 20.0, 80.0, 300.0])
+        try:
+            extreme += np.abs(np.concatenate(propensity_logit(pos, neg))).max() > 30
+            refused.append(False)
+        except ValueError as e:
+            assert str(e) == NO_PROPENSITY_SCORE
+            refused.append(True)
+        assert refused[-1] == _has_no_maximum(pos, neg), seed
+    # Positive control: both answers occur, and fits past the limit among them.
+    assert 90 < sum(refused) < 110 and extreme > 20
+
+
+def test_a_logit_exactly_at_the_limit_holds_the_fit_and_one_ulp_past_it_does_not(monkeypatch):
+    # Past the limit a sample no longer holds the coefficients in place. No fit
+    # lands on a logit of exactly 30.0, so move the limit to where one
     # does. With identical groups the first Newton step is exactly zero (x is
     # 0/1, so every sum is exact), so every logit is exactly 0.0, the start.
     same = np.array([[0.0], [1.0]])
