@@ -1537,7 +1537,26 @@ def test_require_balanced_names_non_finite_values_and_does_not_blame_the_match(b
             "cannot be judged. Drop or fill those rows in every group, then match again."
         )
 
-    # POSITIVE CONTROL: a real imbalance is still blamed on the matching.
+    # Where the SMD itself is inf: a group of one row has no spread, and
+    # denominator="positives" never reads the negatives'.
+    one, other = np.array([[0.4]]), np.array([[bad]])
+    many = np.array([[0.4], [0.6], [0.5]])
+    with_bad = np.array([[0.4], [0.6], [bad]])
+    for a, b, denominator in (
+        (*((other, one) if group == "pos" else (one, other)), "pooled"),
+        (*((with_bad, many) if group == "pos" else (many, with_bad)), "positives"),
+    ):
+        gap = cc.balance_report(a, b, a, b, columns=["gc"], denominator=denominator)
+        assert np.isnan(gap.smd_before[0]) and np.isnan(gap.smd_after[0])
+        with pytest.raises(ValueError, match="m: 'gc' has missing or infinite values"):
+            gap.require_balanced(name="m")
+
+    # POSITIVE CONTROL: a real imbalance is still blamed on the matching, one
+    # whose SMD is inf because neither group varies included.
+    flat = cc.balance_report([[1.0]], [[2.0]], [[1.0]], [[2.0]])
+    assert flat.smd_after == [-np.inf]
+    with pytest.raises(ValueError, match="m: matching did not balance 'x0'"):
+        flat.require_balanced(name="m")
     len_only = pool["pos"][:, :1]
     far = cc.balance_report(len_only, len_only, [[9.0], [8.0]], [[0.0], [1.0]])
     with pytest.raises(ValueError, match="m: matching did not balance 'x0'"):

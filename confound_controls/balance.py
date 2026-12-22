@@ -233,8 +233,8 @@ class BalanceReport:
             # matching may belong to another column entirely.
             worst = self._worst
             if np.isnan(self.smd_after[worst]):
-                # Only a NaN or infinite value gives a nan SMD, and argmax takes
-                # nan over any number. The match itself may be fine.
+                # `balance_report` gives nan for a NaN or infinite value, and
+                # argmax takes nan over any number. The match itself may be fine.
                 raise ValueError(
                     f"{name}: '{self.columns[worst]}' has missing or infinite values, so its "
                     f"|SMD| is nan and its balance cannot be judged. Drop or fill those rows "
@@ -263,12 +263,22 @@ class BalanceReport:
         return "\n".join(lines)
 
 
+def _nan_where_not_finite(smds: list, a, b) -> list:
+    """`smds`, with nan for each column where group `a` or `b` holds NaN or inf.
+
+    An infinite value over a finite spread, or over a one-row group's zero
+    spread, gives inf: the value a real imbalance with no spread gives too."""
+    finite = np.isfinite(a).all(axis=0) & np.isfinite(b).all(axis=0)
+    return [v if ok else float("nan") for v, ok in zip(smds, finite)]
+
+
 def balance_report(
     pos, neg, matched_pos, matched_neg, *, columns=None, denominator: str = "pooled"
 ) -> BalanceReport:
     """Balance of `matched_pos` vs `matched_neg`, against the unmatched `pos` vs `neg`.
 
-    Both SMDs are standardised by the UNMATCHED groups' spread. The variance
+    Both SMDs are standardised by the UNMATCHED groups' spread, and are nan for
+    a column where a group compared holds NaN or an infinite value. The variance
     ratio (positives / negatives, after matching) is nan for a 0/1 column, where
     it is a restatement of the mean difference and reads as extra evidence.
     """
@@ -305,6 +315,8 @@ def balance_report(
     smd_after = standardized_mean_differences(
         matched_pos, matched_neg, denominator=denominator, reference=(pos, neg)
     )
+    smd_before = _nan_where_not_finite(smd_before, pos, neg)
+    smd_after = _nan_where_not_finite(smd_after, matched_pos, matched_neg)
     if not names:
         names = [f"x{j}" for j in range(pos.shape[1])]
     if len(names) != pos.shape[1]:
