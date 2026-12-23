@@ -7,4 +7,4 @@ pygam==0.8.0
 scipy==1.13.1
 numpy==2.2.6
 # mlconfound imports pkg_resources, which setuptools 81 removed.
-setuptools==80.10.2
+setuptools==84.2.1
