@@ -48,6 +48,15 @@ line-length = 100
 # "mutants", the guess raises FileNotFoundError and the child exits 1
 # (test_the_shuffle_is_deterministic_ACROSS_PROCESSES, every night since 09-18).
 source_paths = ["confound_controls"]
-# tests/test_readme.py reads README.md, which mutmut does not copy by default;
-# without it the clean run inside mutants/ fails and no mutant is checked.
-also_copy = ["README.md"]
+# Every tracked top-level entry goes into mutmut's copy, mutants/, so a test that
+# reads one still passes there (tests/test_mutmut_copy.py keeps this list
+# complete). bench/ and scripts/ stay out: nothing in them is mutated, and the
+# tests of them skip in the copy.
+also_copy = [".github", ".gitignore", ".pre-commit-config.yaml", "BENCHMARK.md", "CHANGELOG.md", "CITATION.cff", "CLAUDE.md", "LESSONS.md", "LICENSE", "README.md"]
+pytest_add_cli_args = [
+    # These two compare TypeError texts; mutmut's copy renames each function.
+    "--deselect", "tests/test_audit_contract.py::test_keyword_only_parameters_refuse_a_positional_value",
+    "--deselect", "tests/test_audit_contract.py::test_run_battery_takes_four_positionals_and_forwards_keywords_by_name",
+    # Starts a process outside mutants/, where the mutated code finds no mutmut settings.
+    "--deselect", "tests/test_audit_optionaldeps.py::test_a_missing_hard_dependency_fails_at_import_and_an_optional_one_is_never_needed",
+]

@@ -93,9 +93,17 @@ def _child(code: str, absent: list[str], cwd: Path) -> subprocess.CompletedProce
     )
 
 
+def _needs_bench():
+    # Only mutmut's mutants/ copy goes without bench/. In any other tree a
+    # missing file is a failure, not a skip.
+    if ROOT.name == "mutants" and not (ROOT / "bench").exists():
+        pytest.skip("bench/ is not in mutmut's copy")
+
+
 @pytest.fixture(scope="module")
 def bench():
     """bench/run.py as a module, loaded from the checkout without running main()."""
+    _needs_bench()
     spec = importlib.util.spec_from_file_location("_audit_bench_run", BENCH / "run.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
