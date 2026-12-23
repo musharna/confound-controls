@@ -74,3 +74,19 @@ def test_every_tracked_top_level_entry_reaches_mutmuts_copy() -> None:
         "[tool.mutmut] also_copy in pyproject.toml, or a test that reads them fails to "
         "collect there and the nightly checks 0 mutants"
     )
+
+
+def test_no_test_has_a_name_mutmut_cannot_find_again(request) -> None:
+    """mutmut records test names in one pytest session and runs them by name in a
+    later one. pytest escapes a name given with ``ids=`` once more in each session of
+    a process, so one with a backslash changes; a memory address changes too. The
+    mutants such a test covers then get no true verdict."""
+    changing = [
+        item.nodeid
+        for item in request.session.items
+        if " at 0x" in item.nodeid
+        or (
+            "\\" in item.nodeid and any("ids" in m.kwargs for m in item.iter_markers("parametrize"))
+        )
+    ]
+    assert not changing, changing[:5]

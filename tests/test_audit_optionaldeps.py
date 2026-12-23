@@ -270,7 +270,8 @@ def test_the_property_tests_skip_without_hypothesis_instead_of_breaking_collecti
     lines = alone.stdout.splitlines()
     reason = [ln for ln in lines if ln.startswith("SKIPPED [1] ")]
     assert len(reason) == 1, alone.stdout
-    assert reason[0].startswith("SKIPPED [1] tests/test_properties.py:"), reason[0]
+    # "in": from bytecode mutmut copied, the path is the original's, "../tests/...".
+    assert "tests/test_properties.py:" in reason[0], reason[0]
     assert reason[0].endswith(": could not import 'hypothesis': No module named 'hypothesis'"), (
         reason[0]
     )

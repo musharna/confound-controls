@@ -211,8 +211,13 @@ def test_format_strings_in_names_are_printed_literally(label):
     assert report.format().splitlines()[1] == f"  {label:8s}       0.500      0.050      1.000"
 
 
+def _name(value):
+    """A test name without a backslash (tests/test_mutmut_copy.py says why)."""
+    return ascii(value).replace("\\", "/")
+
+
 @pytest.mark.parametrize(
-    "alphabet", ["ACGT", "acgt", "αβγδ", "🧬🦠🧫🔬", "\u0301e\u0308o"], ids=repr
+    "alphabet", ["ACGT", "acgt", "αβγδ", "🧬🦠🧫🔬", "\u0301e\u0308o"], ids=_name
 )
 def test_a_shuffle_of_any_unicode_alphabet_keeps_every_dinucleotide_count(alphabet):
     r = random.Random(5)

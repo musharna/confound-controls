@@ -1260,7 +1260,12 @@ def test_a_sequence_with_one_eulerian_path_is_never_reported_changed(seq):
         assert 1 <= out.attempts <= 50
 
 
-@pytest.mark.parametrize("seq", ["", "A", "AC", "🧬🦠"], ids=repr)
+def _name(value):
+    """A test name without a backslash (tests/test_mutmut_copy.py says why)."""
+    return ascii(value).replace("\\", "/")
+
+
+@pytest.mark.parametrize("seq", ["", "A", "AC", "🧬🦠"], ids=_name)
 def test_below_three_nothing_is_attempted_for_any_budget(seq):
     for attempts in (0, 1, 50):
         assert dinucleotide_shuffle(seq, 0, attempts) == ShuffleResult(seq, False, 0)
