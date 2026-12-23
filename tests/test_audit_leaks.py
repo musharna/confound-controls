@@ -271,7 +271,10 @@ def test_package_retains_no_memory_per_call():
             pass
         answers.add((len(m.matched_ids), s.changed, ci == ref_ci, len(smd)))
 
-    files = [str(ROOT / "confound_controls" / "*"), __file__]
+    # This file as tracemalloc knows it: mutmut copies pytest's cached bytecode too,
+    # and in its copy that still names the original, not __file__.
+    here = _retained_bytes.__code__.co_filename
+    files = [str(ROOT / "confound_controls" / "*"), here]
     held = _retained_bytes(calls, files)
     # Positive control: each call gave the same answer, so the paths really ran.
     assert answers == {(20, True, True, 1)}

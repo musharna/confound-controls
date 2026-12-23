@@ -503,8 +503,16 @@ def test_span_bounds_from_json_ints_work_and_floats_are_refused_by_name():
 # ------------------------------------------------- bench: its own JSON/CSV wire format
 
 
+def _needs_bench():
+    # Only mutmut's mutants/ copy goes without bench/. In any other tree a
+    # missing file is a failure, not a skip.
+    if ROOT.name == "mutants" and not (ROOT / "bench").exists():
+        pytest.skip("bench/ is not in mutmut's copy")
+
+
 @pytest.fixture(scope="module")
 def bench():
+    _needs_bench()
     spec = importlib.util.spec_from_file_location("bench_run_audit", ROOT / "bench" / "run.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -542,6 +550,7 @@ def _bench_csv(rows) -> str:
 
 
 def test_bench_results_csv_is_what_main_writes_from_results_json():
+    _needs_bench()
     rows = _committed_results()["classifier"]
     with open(ROOT / "bench" / "results.csv", newline="") as fh:
         committed = fh.read()

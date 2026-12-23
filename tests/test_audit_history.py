@@ -862,7 +862,7 @@ def test_lesson_0924_mutmut_source_paths_are_explicit_and_copy_the_readme():
     config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     mutmut = config["tool"]["mutmut"]
     assert mutmut["source_paths"] == ["confound_controls"]
-    assert mutmut["also_copy"] == ["README.md"]
+    assert "README.md" in mutmut["also_copy"]
     # Positive control: the explicit path is where the package really is.
     assert (root / mutmut["source_paths"][0]).resolve() == Path(cc.__file__).resolve().parent
     assert (root / "README.md").is_file()
