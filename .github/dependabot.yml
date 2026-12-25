@@ -2,6 +2,9 @@ version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
+    # Template-owned (repo-template): its pins are bumped there and arrive by resync.
+    exclude-paths:
+      - ".github/workflows/nightly-guardrails.yml"
     schedule:
       interval: "weekly"
     groups:
